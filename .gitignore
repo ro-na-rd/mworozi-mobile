@@ -1,0 +1,20 @@
+# Built output and local machine files
+build/
+.gradle/
+.kotlin/
+local.properties
+captures/
+.externalNativeBuild/
+.cxx/
+*.apk
+*.aab
+
+# IDE
+.idea/
+*.iml
+.DS_Store
+
+# Secrets and keystores never go in git
+*.jks
+*.keystore
+keystore.properties

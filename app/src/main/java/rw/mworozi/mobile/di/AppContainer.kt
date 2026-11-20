@@ -1,0 +1,54 @@
+package rw.mworozi.mobile.di
+
+import android.content.Context
+import com.jakewharton.retrofit2.converter.kotlinx.serialization.asConverterFactory
+import kotlinx.serialization.json.Json
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import retrofit2.Retrofit
+import rw.mworozi.mobile.BuildConfig
+import rw.mworozi.mobile.data.LocationRepository
+import rw.mworozi.mobile.data.ReferenceRepository
+import rw.mworozi.mobile.data.RegistrationRepository
+import rw.mworozi.mobile.db.AppDatabase
+import rw.mworozi.mobile.net.MworoziApi
+import rw.mworozi.mobile.net.SessionInterceptor
+import rw.mworozi.mobile.net.SessionStore
+import java.util.concurrent.TimeUnit
+
+/** Builds the app's dependencies once. Kept deliberately small: no DI framework yet. */
+class AppContainer(context: Context) {
+
+    private val appContext = context.applicationContext
+
+    private val session = SessionStore(appContext)
+
+    /**
+     * The API is strict about request fields (it rejects unknown ones), so requests never contain extra keys.
+     * Null values are left out of requests, and defaults are written, so the body matches what the API documents.
+     */
+    val json: Json = Json {
+        ignoreUnknownKeys = true
+        explicitNulls = false
+        encodeDefaults = true
+    }
+
+    private val httpClient: OkHttpClient = OkHttpClient.Builder()
+        .addInterceptor(SessionInterceptor(session))
+        .connectTimeout(20, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS)
+        .build()
+
+    val api: MworoziApi = Retrofit.Builder()
+        .baseUrl(BuildConfig.API_BASE_URL)
+        .client(httpClient)
+        .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
+        .build()
+        .create(MworoziApi::class.java)
+
+    private val database = AppDatabase.build(appContext)
+
+    val reference = ReferenceRepository(api, json, appContext)
+    val locations = LocationRepository(api)
+    val registrations = RegistrationRepository(database.pendingRegistrations(), api, locations, json, appContext)
+}
