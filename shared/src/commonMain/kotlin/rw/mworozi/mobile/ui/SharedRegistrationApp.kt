@@ -313,10 +313,10 @@ fun SharedRegistrationApp(
                         RegistrationStep.PERSON -> PersonStep(
                             firstName, { firstName = it },
                             lastName, { lastName = it },
-                            phone, { phone = it },
+                            phone, { phone = it.filter { c -> c.isDigit() }.take(10) },
                             email, { email = it },
                             password, { password = it },
-                            nationalId, { nationalId = it },
+                            nationalId, { nationalId = it.filter { c -> c.isDigit() }.take(16) },
                             gender, { gender = it },
                             dateOfBirth, { dateOfBirth = it },
                             educationLevel, { educationLevel = it },
@@ -854,13 +854,16 @@ private fun SharedField(
     modifier: Modifier = Modifier.fillMaxWidth(),
     password: Boolean = false,
 ) {
+    if (password) {
+        PasswordTextField(value = value, onValueChange = onValue, label = label, modifier = modifier)
+        return
+    }
     OutlinedTextField(
         value = value,
         onValueChange = onValue,
         label = { Text(label) },
         singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
-        visualTransformation = if (password) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
         modifier = modifier,
     )
 }

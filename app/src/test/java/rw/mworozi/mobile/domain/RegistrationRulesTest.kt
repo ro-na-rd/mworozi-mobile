@@ -12,10 +12,10 @@ import rw.mworozi.mobile.net.WhenDto
 class RegistrationRulesTest {
 
     @Test
-    fun phoneAcceptsRwandanMobilesInAnyCommonForm() {
+    fun phoneIsTenDigitsStartingWithAMobilePrefix() {
         assertEquals("0787358142", RegistrationRules.normalizePhone("0787 358 142"))
-        assertEquals("0787358142", RegistrationRules.normalizePhone("+250 787 358 142"))
         assertEquals("0727358142", RegistrationRules.normalizePhone("0727358142"))
+        assertNull(RegistrationRules.normalizePhone("+250 787 358 142")) // 12 digits: not accepted
     }
 
     @Test
@@ -25,10 +25,10 @@ class RegistrationRulesTest {
     }
 
     @Test
-    fun nationalIdNeedsSixteenDigits() {
+    fun nationalIdIsExactlySixteenDigits() {
         assertNull(RegistrationRules.nationalIdProblem("1199080123456012"))
-        assertNull(RegistrationRules.nationalIdProblem("1 1990 8 0123456 0 12"))
         assertTrue(RegistrationRules.nationalIdProblem("119908012345601") != null)
+        assertTrue(RegistrationRules.nationalIdProblem("11990801234560123") != null)
     }
 
     @Test

@@ -217,7 +217,9 @@ private fun AboutStep(state: RegistrationUiState, vm: RegistrationViewModel) {
             SectionHeader(t("Your details"), t("Used to sign in and to follow your registration."))
             Field(t("First name"), p.firstName) { v -> vm.updatePerson { it.copy(firstName = v) } }
             Field(t("Last name"), p.lastName) { v -> vm.updatePerson { it.copy(lastName = v) } }
-            Field(t("Phone (07…)"), p.phone, keyboard = KeyboardType.Phone) { v -> vm.updatePerson { it.copy(phone = v) } }
+            Field(t("Phone (07…)"), p.phone, keyboard = KeyboardType.Phone, supporting = t("10 digits, e.g. 0787358142")) { v ->
+                vm.updatePerson { it.copy(phone = v.filter { c -> c.isDigit() }.take(10)) }
+            }
             Field(t("Email"), p.email, keyboard = KeyboardType.Email) { v -> vm.updatePerson { it.copy(email = v) } }
             Field(
                 label = t("Password (12+ characters, letters and a number)"),
@@ -477,7 +479,9 @@ private fun ReviewStep(state: RegistrationUiState, vm: RegistrationViewModel) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("Data manager ${index + 1}", style = MaterialTheme.typography.titleSmall)
                     Field(t("Name"), helper.name) { v -> vm.updateHelper(index) { it.copy(name = v) } }
-                    Field(t("Phone (07…)"), helper.phone, keyboard = KeyboardType.Phone) { v -> vm.updateHelper(index) { it.copy(phone = v) } }
+                    Field(t("Phone (07…)"), helper.phone, keyboard = KeyboardType.Phone, supporting = t("10 digits, e.g. 0787358142")) { v ->
+                        vm.updateHelper(index) { it.copy(phone = v.filter { c -> c.isDigit() }.take(10)) }
+                    }
                     Field(t("Email"), helper.email, keyboard = KeyboardType.Email) { v -> vm.updateHelper(index) { it.copy(email = v) } }
                     Text(t("Relationship"))
                     RELATIONSHIP_LABELS.forEach { (value, label) ->
@@ -537,6 +541,10 @@ private fun Field(
     supporting: String? = null,
     onChange: (String) -> Unit,
 ) {
+    if (password) {
+        PasswordTextField(value = value, onValueChange = onChange, label = label, supporting = supporting)
+        return
+    }
     val support: (@Composable () -> Unit)? = supporting?.let { text -> @Composable { Text(text) } }
     OutlinedTextField(
         value = value,

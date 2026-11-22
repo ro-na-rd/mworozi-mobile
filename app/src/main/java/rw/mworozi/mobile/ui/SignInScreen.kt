@@ -60,15 +60,11 @@ fun SignInScreen(viewModel: SignInViewModel, onSignedIn: () -> Unit, onBack: () 
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                     modifier = Modifier.fillMaxWidth(),
                 )
-                OutlinedTextField(
+                PasswordTextField(
                     value = state.password,
                     onValueChange = viewModel::onPassword,
-                    label = { Text(t("Password")) },
-                    singleLine = true,
+                    label = t("Password"),
                     enabled = !state.busy,
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                    modifier = Modifier.fillMaxWidth(),
                 )
             } else {
                 OutlinedTextField(

@@ -12,14 +12,11 @@ object RegistrationValidation {
     private val email = Regex("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$")
     private val isoDate = Regex("^\\d{4}-\\d{2}-\\d{2}$")
 
-    fun normalizePhone(raw: String): String? {
-        var digits = raw.filter { it.isDigit() }
-        if (digits.length == 12 && digits.startsWith("250")) digits = "0" + digits.substring(3)
-        return digits.takeIf { mobile.matches(it) }
-    }
+    /** Exactly 10 digits, starting 072, 073, 078 or 079. Spaces and dashes are ignored; +250 is not accepted. */
+    fun normalizePhone(raw: String): String? = raw.filter { it.isDigit() }.takeIf { mobile.matches(it) }
 
     fun phoneProblem(raw: String): String? =
-        if (normalizePhone(raw) == null) "Enter a Rwandan mobile number, e.g. 0787 358 142." else null
+        if (normalizePhone(raw) == null) "Enter the 10-digit mobile number, e.g. 0787358142." else null
 
     fun emailProblem(raw: String): String? =
         if (email.matches(raw.trim())) null else "Enter an email address like name@example.com."
@@ -31,8 +28,9 @@ object RegistrationValidation {
         else -> null
     }
 
+    /** Exactly 16 digits, nothing else. */
     fun nationalIdProblem(raw: String): String? =
-        if (raw.filter { it.isDigit() }.length == 16) null else "A national ID has 16 digits."
+        if (raw.length == 16 && raw.all { it in '0'..'9' }) null else "A national ID has exactly 16 digits."
 
     fun dateProblem(raw: String): String? =
         if (isoDate.matches(raw.trim())) null else "Use the date as YYYY-MM-DD, e.g. 1990-05-14."

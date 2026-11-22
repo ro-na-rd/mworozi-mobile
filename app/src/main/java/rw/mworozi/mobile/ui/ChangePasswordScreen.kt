@@ -117,35 +117,24 @@ fun ChangePasswordScreen(viewModel: ChangePasswordViewModel, onDone: () -> Unit,
                 t("Your administrator account was given a one-time password. Choose your own to continue. Use at least 12 characters, with letters and a number."),
                 style = MaterialTheme.typography.bodyMedium,
             )
-            OutlinedTextField(
+            PasswordTextField(
                 value = state.current,
                 onValueChange = viewModel::onCurrent,
-                label = { Text(t("Current password (the one you were given)")) },
-                singleLine = true,
+                label = t("Current password (the one you were given)"),
                 enabled = !state.busy,
-                visualTransformation = PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                modifier = Modifier.fillMaxWidth(),
             )
-            OutlinedTextField(
+            PasswordTextField(
                 value = state.new,
                 onValueChange = viewModel::onNew,
-                label = { Text(t("New password")) },
-                singleLine = true,
+                label = t("New password"),
                 enabled = !state.busy,
-                visualTransformation = PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                modifier = Modifier.fillMaxWidth(),
+                supporting = t("At least 12 characters, with letters and a number."),
             )
-            OutlinedTextField(
+            PasswordTextField(
                 value = state.confirm,
                 onValueChange = viewModel::onConfirm,
-                label = { Text(t("Repeat the new password")) },
-                singleLine = true,
+                label = t("Repeat the new password"),
                 enabled = !state.busy,
-                visualTransformation = PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                modifier = Modifier.fillMaxWidth(),
             )
             state.message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             Button(onClick = viewModel::submit, enabled = !state.busy, modifier = Modifier.fillMaxWidth()) {
