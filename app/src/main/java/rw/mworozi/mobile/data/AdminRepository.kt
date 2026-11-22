@@ -13,6 +13,10 @@ import rw.mworozi.mobile.db.DecisionAction
 import rw.mworozi.mobile.db.PendingDecision
 import rw.mworozi.mobile.db.PendingDecisionDao
 import rw.mworozi.mobile.db.SyncStatus
+import rw.mworozi.mobile.net.AdministratorDto
+import rw.mworozi.mobile.net.DashboardDto
+import rw.mworozi.mobile.net.InvitationDto
+import rw.mworozi.mobile.net.MemberRecordsDto
 import rw.mworozi.mobile.net.MemberDetailDto
 import rw.mworozi.mobile.net.MemberDto
 import rw.mworozi.mobile.net.MworoziApi
@@ -46,6 +50,20 @@ class AdminRepository(
 
     suspend fun loadMember(reference: String): Loaded<MemberDetailDto> =
         load("admin:member:$reference", MemberDetailDto.serializer()) { api.adminMember(reference) }
+
+    /** The dashboard numbers, kept on the phone after the last good answer. */
+    suspend fun loadDashboard(): Loaded<DashboardDto> =
+        load("admin:dashboard", DashboardDto.serializer()) { api.dashboard() }
+
+    /** A registration's account, farms and records. */
+    suspend fun loadRecords(reference: String): Loaded<MemberRecordsDto> =
+        load("admin:records:$reference", MemberRecordsDto.serializer()) { api.memberRecords(reference) }
+
+    suspend fun loadInvitations(): Loaded<List<InvitationDto>> =
+        load("admin:invitations", ListSerializer(InvitationDto.serializer())) { api.invitations() }
+
+    suspend fun loadAdministrators(): Loaded<List<AdministratorDto>> =
+        load("admin:administrators", ListSerializer(AdministratorDto.serializer())) { api.administrators() }
 
     private suspend fun <T> load(key: String, serializer: KSerializer<T>, fetch: suspend () -> T): Loaded<T> {
         return try {

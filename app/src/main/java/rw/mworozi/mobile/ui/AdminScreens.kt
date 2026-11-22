@@ -41,8 +41,9 @@ import rw.mworozi.mobile.net.MemberSiteDto
 fun AdminListScreen(
     viewModel: AdminListViewModel,
     onOpen: (String) -> Unit,
-    onBack: () -> Unit,
-    onSignOut: () -> Unit,
+    onBack: (() -> Unit)? = null,
+    onSignOut: (() -> Unit)? = null,
+    title: String = t("Review registrations"),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val visible = state.members.filter { m ->
@@ -54,15 +55,17 @@ fun AdminListScreen(
         contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = onBack) { Text(t("Back")) }
-                TextButton(onClick = onSignOut) { Text(t("Sign out")) }
+        if (onBack != null || onSignOut != null) {
+            item {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    if (onBack != null) TextButton(onClick = onBack) { Text(t("Back")) }
+                    if (onSignOut != null) TextButton(onClick = onSignOut) { Text(t("Sign out")) }
+                }
             }
         }
         item {
             Column {
-                Text(t("Review registrations"), style = MaterialTheme.typography.headlineSmall)
+                Text(title, style = MaterialTheme.typography.headlineSmall)
                 val who = listOfNotNull(state.adminName, state.scope).joinToString(" · ")
                 if (who.isNotEmpty()) Text(who, style = MaterialTheme.typography.bodySmall)
             }
@@ -173,7 +176,7 @@ private fun MemberCard(member: MemberDto, decisions: List<PendingDecision>, onCl
 
 /** The registration in full, with the decisions on it and on each farm. Approve and reject work offline. */
 @Composable
-fun AdminMemberScreen(viewModel: AdminMemberViewModel, onBack: () -> Unit) {
+fun AdminMemberScreen(viewModel: AdminMemberViewModel, onBack: () -> Unit, onRecords: () -> Unit = {}) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     var rejecting by remember { mutableStateOf<RejectTarget?>(null) }
     val detail = state.detail
@@ -251,6 +254,9 @@ fun AdminMemberScreen(viewModel: AdminMemberViewModel, onBack: () -> Unit) {
             )
         }
 
+        item {
+            OutlinedButton(onClick = onRecords) { Text(t("Records and farms")) }
+        }
         item {
             OutlinedButton(onClick = viewModel::load, enabled = !state.loading) {
                 Text(if (state.loading) t("Loading…") else t("Refresh"))

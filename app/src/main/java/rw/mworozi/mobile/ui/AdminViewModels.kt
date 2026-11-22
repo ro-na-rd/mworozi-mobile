@@ -49,9 +49,9 @@ data class AdminListState(
     }
 }
 
-class AdminListViewModel(private val container: AppContainer) : ViewModel() {
+class AdminListViewModel(private val container: AppContainer, initialFilter: String = AdminListState.FILTER_TO_REVIEW) : ViewModel() {
 
-    private val _state = MutableStateFlow(AdminListState())
+    private val _state = MutableStateFlow(AdminListState(filter = initialFilter))
     val state: StateFlow<AdminListState> = _state.asStateFlow()
 
     init {
@@ -123,8 +123,8 @@ class AdminListViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     companion object {
-        fun factory(container: AppContainer) = viewModelFactory {
-            initializer { AdminListViewModel(container) }
+        fun factory(container: AppContainer, filter: String = AdminListState.FILTER_TO_REVIEW) = viewModelFactory {
+            initializer { AdminListViewModel(container, filter) }
         }
     }
 }

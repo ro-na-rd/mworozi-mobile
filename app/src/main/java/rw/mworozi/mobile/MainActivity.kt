@@ -26,8 +26,10 @@ import rw.mworozi.mobile.net.MworoziSessionCookie
 import rw.mworozi.mobile.sync.SyncScheduler
 import rw.mworozi.mobile.ui.ChangePasswordScreen
 import rw.mworozi.mobile.ui.ChangePasswordViewModel
-import rw.mworozi.mobile.ui.AdminListScreen
-import rw.mworozi.mobile.ui.AdminListViewModel
+import rw.mworozi.mobile.net.MemberRecordsDto
+import rw.mworozi.mobile.ui.AdminHome
+import rw.mworozi.mobile.ui.AdminLoadViewModel
+import rw.mworozi.mobile.ui.AdminRecordsScreen
 import rw.mworozi.mobile.ui.AdminMemberScreen
 import rw.mworozi.mobile.ui.AdminMemberViewModel
 import rw.mworozi.mobile.ui.FarmScreen
@@ -157,15 +159,10 @@ private fun AppNavigation(container: AppContainer) {
                     navController.navigate("change-password") { popUpTo("admin") { inclusive = true } }
                 }
             }
-            val viewModel: AdminListViewModel = viewModel(factory = AdminListViewModel.factory(container))
-            val state by viewModel.state.collectAsStateWithLifecycle()
-            LaunchedEffect(state.needsSignIn) {
-                if (state.needsSignIn) navController.navigate("signin") { popUpTo("home") }
-            }
-            AdminListScreen(
-                viewModel = viewModel,
-                onOpen = { reference -> navController.navigate("admin/$reference") },
-                onBack = { navController.popBackStack("home", inclusive = false) },
+            AdminHome(
+                container = container,
+                onOpenMember = { reference -> navController.navigate("admin/$reference") },
+                onNeedsSignIn = { navController.navigate("signin") { popUpTo("home") } },
                 onSignOut = {
                     container.auth.signOut()
                     navController.popBackStack("home", inclusive = false)
@@ -182,7 +179,24 @@ private fun AppNavigation(container: AppContainer) {
             LaunchedEffect(state.needsSignIn) {
                 if (state.needsSignIn) navController.navigate("signin") { popUpTo("home") }
             }
-            AdminMemberScreen(viewModel = viewModel, onBack = { navController.popBackStack() })
+            AdminMemberScreen(
+                viewModel = viewModel,
+                onBack = { navController.popBackStack() },
+                onRecords = { navController.navigate("admin/$reference/records") },
+            )
+        }
+        composable("admin/{reference}/records") { entry ->
+            val reference = entry.arguments?.getString("reference").orEmpty()
+            val viewModel: AdminLoadViewModel<MemberRecordsDto> = viewModel(
+                key = "admin-records-$reference",
+                factory = AdminLoadViewModel.factory(container) { it.loadRecords(reference) },
+            )
+            AdminRecordsScreen(
+                viewModel = viewModel,
+                title = reference,
+                onNeedsSignIn = { navController.navigate("signin") { popUpTo("home") } },
+                onBack = { navController.popBackStack() },
+            )
         }
         composable("farm/{farmId}") { entry ->
             val farmId = entry.arguments?.getString("farmId").orEmpty()

@@ -152,3 +152,129 @@ data class SiteAnswerDto(
 data class RejectMemberDto(
     val note: String,
 )
+
+// ---------- the admin dashboard, a registration's records, invitations and administrators ----------
+
+/** GET /admin/dashboard. PLATFORM for system administrators; ASSOCIATION numbers cover one association. */
+@Serializable
+data class DashboardDto(
+    val scope: String = "",
+    val association: AdminAssociationDto? = null,
+    val users: DashUsersDto = DashUsersDto(),
+    val registrations: DashRegistrationsDto = DashRegistrationsDto(),
+    val invitations: DashInvitationsDto = DashInvitationsDto(),
+    /** Platform only. */
+    val associations: DashAssociationsDto? = null,
+)
+
+@Serializable
+data class DashUsersDto(val systemAdmins: Int = 0, val associationAdmins: Int = 0, val farmers: Int = 0)
+
+@Serializable
+data class DashRegistrationsDto(val submitted: Int = 0, val approved: Int = 0, val rejected: Int = 0)
+
+@Serializable
+data class DashInvitationsDto(val pending: Int = 0, val active: Int = 0, val expired: Int = 0, val revoked: Int = 0)
+
+@Serializable
+data class DashAssociationsDto(val active: Int = 0, val total: Int = 0)
+
+/** GET /admin/members/{reference}/records: the member's account, farms and latest activity. Read only. */
+@Serializable
+data class MemberRecordsDto(
+    val account: MemberAccountDto? = null,
+    val farms: List<FarmRecordsDto> = emptyList(),
+    val activity: List<ActivityDto> = emptyList(),
+)
+
+@Serializable
+data class MemberAccountDto(
+    val status: String? = null,
+    val operational: String? = null,
+    val lastSignInAt: String? = null,
+    val emailVerified: Boolean = false,
+    val twoStep: Boolean = false,
+    val team: List<TeamMateDto> = emptyList(),
+)
+
+@Serializable
+data class TeamMateDto(
+    val name: String = "",
+    val email: String? = null,
+    val relationship: String? = null,
+    val farm: String? = null,
+    val status: String? = null,
+)
+
+@Serializable
+data class FarmRecordsDto(
+    val id: String = "",
+    val code: String? = null,
+    val name: String = "",
+    val category: String? = null,
+    val kind: String? = null,
+    val status: String? = null,
+    val location: String? = null,
+    val lastRecordOn: String? = null,
+    val stats: List<StatDto> = emptyList(),
+    val tables: List<TableDto> = emptyList(),
+)
+
+@Serializable
+data class StatDto(val label: String = "", val value: String = "", val sub: String? = null)
+
+@Serializable
+data class TableDto(
+    val key: String = "",
+    val title: String = "",
+    val columns: List<String> = emptyList(),
+    val rows: List<List<String>> = emptyList(),
+    val total: Int = 0,
+)
+
+@Serializable
+data class ActivityDto(
+    val on: String? = null,
+    val farm: String? = null,
+    val kind: String? = null,
+    val text: String = "",
+    val by: String? = null,
+)
+
+/** One row of GET /admin/invitations. */
+@Serializable
+data class InvitationDto(
+    val id: String = "",
+    val firstName: String = "",
+    val lastName: String = "",
+    val email: String? = null,
+    val phone: String? = null,
+    /** SYSTEM_ADMIN, NATIONAL_ADMIN or ASSOCIATION_ADMIN. */
+    val role: String? = null,
+    val association: AdminAssociationDto? = null,
+    val status: String? = null,
+    val expiresAt: String? = null,
+    val acceptedAt: String? = null,
+)
+
+/** One row of GET /admin/administrators (system administrators only). */
+@Serializable
+data class AdministratorDto(
+    val id: String = "",
+    val firstName: String = "",
+    val lastName: String = "",
+    val email: String? = null,
+    val phone: String? = null,
+    /** PENDING, ACTIVE or SUSPENDED. */
+    val status: String? = null,
+    val lastSignInAt: String? = null,
+    val roles: List<AdminRoleDto> = emptyList(),
+)
+
+@Serializable
+data class AdminRoleDto(
+    val adminRole: String? = null,
+    val association: AdminAssociationDto? = null,
+    val organisation: AdminOrganisationDto? = null,
+    val access: String? = null,
+)

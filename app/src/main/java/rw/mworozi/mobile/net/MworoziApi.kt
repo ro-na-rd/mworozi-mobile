@@ -147,4 +147,20 @@ interface MworoziApi {
         @Path("siteId") siteId: String,
         @Body body: RejectMemberDto,
     ): Response<ResponseBody>
+
+    /** The numbers on the admin dashboard: the platform, or one association. */
+    @GET("admin/dashboard")
+    suspend fun dashboard(): DashboardDto
+
+    /** A registration's account, farms and latest records (read only). */
+    @GET("admin/members/{reference}/records")
+    suspend fun memberRecords(@Path("reference") reference: String): MemberRecordsDto
+
+    /** Invitations: all for system administrators, their association's for association administrators. */
+    @GET("admin/invitations")
+    suspend fun invitations(): List<InvitationDto>
+
+    /** Administrators and their roles (system administrators only). */
+    @GET("admin/administrators")
+    suspend fun administrators(): List<AdministratorDto>
 }
