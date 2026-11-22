@@ -31,6 +31,9 @@ class SignInViewModel(private val container: AppContainer) : ViewModel() {
     private val _state = MutableStateFlow(SignInUiState())
     val state: StateFlow<SignInUiState> = _state.asStateFlow()
 
+    /** Called once the screen has acted on a successful sign-in, so a later visit does not act on it again. */
+    fun consumeSignedIn() = _state.update { it.copy(signedIn = false) }
+
     fun onIdentifier(value: String) = _state.update { it.copy(identifier = value) }
     fun onPassword(value: String) = _state.update { it.copy(password = value) }
     fun onCode(value: String) = _state.update { it.copy(code = value.filter { c -> c.isLetterOrDigit() || c == '-' || c == ' ' }) }

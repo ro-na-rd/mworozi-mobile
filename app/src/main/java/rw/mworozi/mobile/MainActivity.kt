@@ -24,6 +24,7 @@ import rw.mworozi.mobile.data.OfflineRegistrationQueue
 import rw.mworozi.mobile.net.MworoziHttpApi
 import rw.mworozi.mobile.net.MworoziSessionCookie
 import rw.mworozi.mobile.sync.SyncScheduler
+import rw.mworozi.mobile.ui.HomeSignInCard
 import rw.mworozi.mobile.ui.ChangePasswordScreen
 import rw.mworozi.mobile.ui.ChangePasswordViewModel
 import rw.mworozi.mobile.ui.AdminListScreen
@@ -67,6 +68,9 @@ private fun AppNavigation(container: AppContainer) {
     NavHost(navController = navController, startDestination = "home") {
         composable("home") {
             val items by container.registrations.observe().collectAsStateWithLifecycle(initialValue = emptyList())
+            val signInViewModel: SignInViewModel = viewModel(factory = SignInViewModel.factory(container))
+            // Signed in already: the card is not needed. Signed out: it is the first thing on the screen.
+            val signedIn = container.auth.isSignedIn
             HomeScreen(
                 items = items,
                 onNewRegistration = { navController.navigate("register") },
@@ -74,6 +78,20 @@ private fun AppNavigation(container: AppContainer) {
                 onReview = { navController.navigate("admin") },
                 onSharedApp = { navController.navigate("shared") },
                 onRetry = { id -> scope.launch { container.registrations.requeue(id) } },
+                signIn = if (signedIn) {
+                    null
+                } else {
+                    {
+                        HomeSignInCard(viewModel = signInViewModel) {
+                            val next = when {
+                                container.auth.mustChangePassword -> "change-password"
+                                container.auth.isAdmin -> "admin"
+                                else -> "farms"
+                            }
+                            navController.navigate(next)
+                        }
+                    }
+                },
             )
         }
         composable("register") {

@@ -36,6 +36,7 @@ fun HomeScreen(
     onSharedApp: () -> Unit,
     onRetry: (String) -> Unit = {},
     onReview: () -> Unit = {},
+    signIn: (@Composable () -> Unit)? = null,
 ) {
     Scaffold(
         floatingActionButton = {
@@ -53,6 +54,10 @@ fun HomeScreen(
             contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 96.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            // Signed out: the sign-in comes first, so it is the first thing on the phone's screen.
+            signIn?.let { form ->
+                item { Appear(0) { form() } }
+            }
             item {
                 Appear(0) {
                     HeroSlideshow()
