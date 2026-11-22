@@ -4,18 +4,42 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import rw.mworozi.mobile.di.AppContainer
+import rw.mworozi.mobile.data.AndroidKeyValueStore
+import rw.mworozi.mobile.data.OfflineFarmQueue
+import rw.mworozi.mobile.data.OfflineRegistrationQueue
+import rw.mworozi.mobile.net.MworoziHttpApi
+import rw.mworozi.mobile.net.MworoziSessionCookie
 import rw.mworozi.mobile.sync.SyncScheduler
+import rw.mworozi.mobile.ui.ChangePasswordScreen
+import rw.mworozi.mobile.ui.ChangePasswordViewModel
+import rw.mworozi.mobile.ui.AdminListScreen
+import rw.mworozi.mobile.ui.AdminListViewModel
+import rw.mworozi.mobile.ui.AdminMemberScreen
+import rw.mworozi.mobile.ui.AdminMemberViewModel
+import rw.mworozi.mobile.ui.FarmScreen
+import rw.mworozi.mobile.ui.FarmViewModel
+import rw.mworozi.mobile.ui.FarmsScreen
+import rw.mworozi.mobile.ui.FarmsViewModel
 import rw.mworozi.mobile.ui.HomeScreen
 import rw.mworozi.mobile.ui.RegistrationScreen
 import rw.mworozi.mobile.ui.RegistrationViewModel
+import rw.mworozi.mobile.ui.SignInScreen
+import rw.mworozi.mobile.ui.SignInViewModel
+import rw.mworozi.mobile.ui.SharedRegistrationApp
 import rw.mworozi.mobile.ui.theme.MworoziTheme
 
 class MainActivity : ComponentActivity() {
@@ -35,6 +59,7 @@ class MainActivity : ComponentActivity() {
 private fun AppNavigation(container: AppContainer) {
     val navController = rememberNavController()
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
 
     // Anything saved while offline is sent when the app opens with a connection.
     LaunchedEffect(Unit) { SyncScheduler.enqueue(context) }
@@ -45,6 +70,10 @@ private fun AppNavigation(container: AppContainer) {
             HomeScreen(
                 items = items,
                 onNewRegistration = { navController.navigate("register") },
+                onMyFarms = { navController.navigate("farms") },
+                onReview = { navController.navigate("admin") },
+                onSharedApp = { navController.navigate("shared") },
+                onRetry = { id -> scope.launch { container.registrations.requeue(id) } },
             )
         }
         composable("register") {
@@ -56,5 +85,120 @@ private fun AppNavigation(container: AppContainer) {
                 },
             )
         }
+        composable("shared") {
+            val store = remember { AndroidKeyValueStore(context) }
+            val session = remember { MworoziSessionCookie(store) }
+            val api = remember {
+                MworoziHttpApi(
+                    baseUrl = BuildConfig.API_BASE_URL,
+                    session = session,
+                )
+            }
+            val registrations = remember { OfflineRegistrationQueue(store) }
+            val farmQueue = remember { OfflineFarmQueue(store) }
+            DisposableEffect(api) {
+                onDispose { api.close() }
+            }
+            SharedRegistrationApp(
+                api = api,
+                registrations = registrations,
+                farmQueue = farmQueue,
+                store = store,
+                onExit = { navController.popBackStack() },
+            )
+        }
+        composable("signin") {
+            val viewModel: SignInViewModel = viewModel(factory = SignInViewModel.factory(container))
+            SignInScreen(
+                viewModel = viewModel,
+                // Administrators and associations land on the review list; farmers on their farms.
+                onSignedIn = {
+                    val next = when {
+                        container.auth.mustChangePassword -> "change-password"
+                        container.auth.isAdmin -> "admin"
+                        else -> "farms"
+                    }
+                    navController.navigate(next) { popUpTo("signin") { inclusive = true } }
+                },
+                onBack = { navController.popBackStack() },
+            )
+        }
+        composable("farms") {
+            val viewModel: FarmsViewModel = viewModel(factory = FarmsViewModel.factory(container))
+            val state by viewModel.state.collectAsStateWithLifecycle()
+            LaunchedEffect(state.needsSignIn) {
+                if (state.needsSignIn) goToSignIn(navController)
+            }
+            FarmsScreen(
+                viewModel = viewModel,
+                onOpenFarm = { id -> navController.navigate("farm/$id") },
+                onSignOut = {
+                    container.auth.signOut()
+                    navController.popBackStack("home", inclusive = false)
+                },
+                onBack = { navController.popBackStack("home", inclusive = false) },
+            )
+        }
+        composable("change-password") {
+            val viewModel: ChangePasswordViewModel = viewModel(factory = ChangePasswordViewModel.factory(container))
+            ChangePasswordScreen(
+                viewModel = viewModel,
+                onDone = {
+                    val next = if (container.auth.isAdmin) "admin" else "farms"
+                    navController.navigate(next) { popUpTo("change-password") { inclusive = true } }
+                },
+                onBack = { navController.popBackStack() },
+            )
+        }
+        composable("admin") {
+            // An administrator with a one-time password chooses their own first.
+            if (container.auth.mustChangePassword) {
+                LaunchedEffect(Unit) {
+                    navController.navigate("change-password") { popUpTo("admin") { inclusive = true } }
+                }
+            }
+            val viewModel: AdminListViewModel = viewModel(factory = AdminListViewModel.factory(container))
+            val state by viewModel.state.collectAsStateWithLifecycle()
+            LaunchedEffect(state.needsSignIn) {
+                if (state.needsSignIn) navController.navigate("signin") { popUpTo("home") }
+            }
+            AdminListScreen(
+                viewModel = viewModel,
+                onOpen = { reference -> navController.navigate("admin/$reference") },
+                onBack = { navController.popBackStack("home", inclusive = false) },
+                onSignOut = {
+                    container.auth.signOut()
+                    navController.popBackStack("home", inclusive = false)
+                },
+            )
+        }
+        composable("admin/{reference}") { entry ->
+            val reference = entry.arguments?.getString("reference").orEmpty()
+            val viewModel: AdminMemberViewModel = viewModel(
+                key = "admin-$reference",
+                factory = AdminMemberViewModel.factory(container, reference),
+            )
+            val state by viewModel.state.collectAsStateWithLifecycle()
+            LaunchedEffect(state.needsSignIn) {
+                if (state.needsSignIn) navController.navigate("signin") { popUpTo("home") }
+            }
+            AdminMemberScreen(viewModel = viewModel, onBack = { navController.popBackStack() })
+        }
+        composable("farm/{farmId}") { entry ->
+            val farmId = entry.arguments?.getString("farmId").orEmpty()
+            val viewModel: FarmViewModel = viewModel(
+                key = "farm-$farmId",
+                factory = FarmViewModel.factory(container, farmId),
+            )
+            val state by viewModel.state.collectAsStateWithLifecycle()
+            LaunchedEffect(state.needsSignIn) {
+                if (state.needsSignIn) goToSignIn(navController)
+            }
+            FarmScreen(viewModel = viewModel, onBack = { navController.popBackStack() })
+        }
     }
+}
+
+private fun goToSignIn(navController: NavController) {
+    navController.navigate("signin") { popUpTo("farms") { inclusive = true } }
 }

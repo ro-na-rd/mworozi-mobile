@@ -1,0 +1,154 @@
+package rw.mworozi.mobile.net
+
+import io.ktor.client.HttpClient
+import io.ktor.client.call.body
+import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.client.request.delete
+import io.ktor.client.request.get
+import io.ktor.client.request.parameter
+import io.ktor.client.request.post
+import io.ktor.client.request.put
+import io.ktor.client.request.setBody
+import io.ktor.client.statement.HttpResponse
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.ContentType
+import io.ktor.http.contentType
+import io.ktor.serialization.kotlinx.json.json
+import kotlinx.serialization.json.Json
+
+/** Ktor API client shared by Android and iOS. The server session cookie is retained for this app session. */
+class MworoziHttpApi(
+    baseUrl: String,
+    session: MworoziSessionCookie,
+    json: Json = Json {
+        ignoreUnknownKeys = true
+        explicitNulls = false
+        encodeDefaults = true
+    },
+) {
+    private val apiBase = baseUrl.trimEnd('/') + "/"
+    private val client = HttpClient(createPlatformHttpEngine()) {
+        expectSuccess = true
+        install(ContentNegotiation) { json(json) }
+        install(sessionCookiePlugin(session))
+    }
+
+    suspend fun categories(): List<CategoryDto> = client.get(endpoint("categories")).body()
+
+    suspend fun questions(category: String, role: String): List<QuestionDto> =
+        client.get(endpoint("categories/$category/roles/$role/questions")).body()
+
+    suspend fun options(list: String): OptionListDto = client.get(endpoint("options/$list")).body()
+
+    suspend fun associations(category: String): List<AssociationDto> =
+        client.get(endpoint("associations")) { parameter("category", category) }.body()
+
+    suspend fun provinces(): List<AdminAreaDto> = client.get(endpoint("locations/provinces")).body()
+
+    suspend fun children(id: Int): List<AdminAreaDto> =
+        client.get(endpoint("locations/$id/children")).body()
+
+    suspend fun locate(lat: Double, lng: Double): LocateDto =
+        client.get(endpoint("locations/locate")) {
+            parameter("lat", lat.toString())
+            parameter("lng", lng.toString())
+        }.body()
+
+    suspend fun createRegistration(body: CreateRegistrationDto): RegistrationResultDto =
+        client.post(endpoint("registrations")) {
+            contentType(ContentType.Application.Json)
+            setBody(body)
+        }.body()
+
+    suspend fun addRegistration(body: AddRegistrationDto): RegistrationResultDto =
+        client.post(endpoint("me/registrations")) {
+            contentType(ContentType.Application.Json)
+            setBody(body)
+        }.body()
+
+    suspend fun signIn(body: SignInDto): ApiTextResponse {
+        val response = client.post(endpoint("auth/sign-in")) {
+            contentType(ContentType.Application.Json)
+            setBody(body)
+        }
+        return ApiTextResponse(response.status.value, response.bodyAsText())
+    }
+
+    suspend fun verifySignIn(body: VerifySignInDto): AuthUserDto =
+        client.post(endpoint("auth/sign-in/verify")) {
+            contentType(ContentType.Application.Json)
+            setBody(body)
+        }.body()
+
+    suspend fun farms(): List<FarmDto> = client.get(endpoint("me/farms")).body()
+
+    suspend fun registrationStatus(reference: String): RegistrationResultDto =
+        client.get(endpoint("registrations/$reference")).body()
+
+    suspend fun poultryDashboard(farmId: String): PoultryDashboardDto =
+        client.get(endpoint("me/farms/$farmId/poultry")).body()
+
+    suspend fun addBatch(farmId: String, body: NewBatchDto): BatchDto =
+        client.post(endpoint("me/farms/$farmId/batches")) {
+            contentType(ContentType.Application.Json)
+            setBody(body)
+        }.body()
+
+    suspend fun farmRecords(farmId: String): List<FarmRecordDto> =
+        client.get(endpoint("me/farms/$farmId/records")).body()
+
+    suspend fun feed(farmId: String): FeedInventoryDto =
+        client.get(endpoint("me/farms/$farmId/feed")).body()
+
+    suspend fun sales(farmId: String): SalesDto =
+        client.get(endpoint("me/farms/$farmId/sales")).body()
+
+    suspend fun vaccinations(farmId: String): List<BatchScheduleDto> =
+        client.get(endpoint("me/farms/$farmId/vaccinations")).body()
+
+    suspend fun concerns(farmId: String): List<HealthConcernDto> =
+        client.get(endpoint("me/farms/$farmId/concerns")).body()
+
+    suspend fun vetRequests(farmId: String): List<VetRequestDto> =
+        client.get(endpoint("me/farms/$farmId/vet-requests")).body()
+
+    suspend fun quarterly(farmId: String): QuarterlyDto =
+        client.get(endpoint("me/farms/$farmId/quarterly")).body()
+
+    suspend fun eggs(farmId: String): EggProductionDto =
+        client.get(endpoint("me/farms/$farmId/eggs")).body()
+
+    suspend fun addRecord(farmId: String, body: NewRecordDto): FarmRecordDto =
+        client.post(endpoint("me/farms/$farmId/records")) {
+            contentType(ContentType.Application.Json)
+            setBody(body)
+        }.body()
+
+    suspend fun saveDraft(body: SaveDraftDto): ApiTextResponse =
+        client.put(endpoint("registration-drafts")) {
+            contentType(ContentType.Application.Json)
+            setBody(body)
+        }.asTextResponse()
+
+    suspend fun myDraft(): ApiTextResponse = client.get(endpoint("registration-drafts/mine")).asTextResponse()
+
+    suspend fun openDraft(body: OpenDraftDto): ApiTextResponse =
+        client.post(endpoint("registration-drafts/open")) {
+            contentType(ContentType.Application.Json)
+            setBody(body)
+        }.asTextResponse()
+
+    suspend fun discardMyDraft() =
+        client.delete(endpoint("registration-drafts/mine")).asTextResponse()
+
+    fun close() {
+        client.close()
+    }
+
+    private fun endpoint(path: String): String = apiBase + path
+
+    private suspend fun HttpResponse.asTextResponse() =
+        ApiTextResponse(status.value, bodyAsText())
+}
+
+data class ApiTextResponse(val statusCode: Int, val body: String)

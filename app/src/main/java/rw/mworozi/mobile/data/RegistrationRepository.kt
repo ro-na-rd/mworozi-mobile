@@ -8,7 +8,10 @@ import rw.mworozi.mobile.db.PendingRegistration
 import rw.mworozi.mobile.db.PendingRegistrationDao
 import rw.mworozi.mobile.db.SyncStatus
 import rw.mworozi.mobile.data.LocationRepository
+import rw.mworozi.mobile.net.AddRegistrationDto
 import rw.mworozi.mobile.net.CreateRegistrationDto
+import rw.mworozi.mobile.net.PersonalDetailsDto
+import rw.mworozi.mobile.net.QueuedSite
 import rw.mworozi.mobile.net.MworoziApi
 import rw.mworozi.mobile.net.QueuedRegistration
 import rw.mworozi.mobile.net.SiteDto
@@ -87,8 +90,12 @@ class RegistrationRepository(
         dao.update(item.copy(status = SyncStatus.SENDING, updatedAt = System.currentTimeMillis()))
         val attempts = item.attempts + 1
         return try {
-            val request = toRequest(json.decodeFromString(QueuedRegistration.serializer(), item.payload))
-            val result = api.createRegistration(request)
+            val queued = json.decodeFromString(QueuedRegistration.serializer(), item.payload)
+            val result = if (queued.addToAccount) {
+                api.addRegistration(toAddRequest(queued))
+            } else {
+                api.createRegistration(toRequest(queued))
+            }
             dao.update(
                 item.copy(
                     status = SyncStatus.SENT,
@@ -112,6 +119,18 @@ class RegistrationRepository(
         } catch (e: HttpException) {
             val code = e.code()
             when {
+                // Not signed in (for another registration on an account). Keep it; it is sent after signing in.
+                code == 401 -> {
+                    dao.update(
+                        item.copy(
+                            status = SyncStatus.PENDING,
+                            attempts = attempts,
+                            lastError = "Sign in to send this registration.",
+                            updatedAt = System.currentTimeMillis(),
+                        ),
+                    )
+                    SendOutcome.DONE
+                }
                 // The person is already registered. Probably this exact registration went through before.
                 code == 409 -> {
                     markNeedsCheck(item, attempts, "This person is already registered. Check the portal before sending again.")
@@ -133,16 +152,41 @@ class RegistrationRepository(
                 else -> retryOrFail(item, attempts, "The server is not available (error $code).")
             }
         } catch (e: IOException) {
-            retryOrFail(item, attempts, "No connection. It will be sent when the phone is online.")
+            retryOrFail(item, attempts, "Saved on this phone. It will be sent when there is a connection.")
         }
     }
 
     /** Fills in each site's village from its GPS point when the outbox did not have it (the phone was offline). */
-    private suspend fun toRequest(queued: QueuedRegistration): CreateRegistrationDto {
-        val sites = queued.sites.map { site ->
-            val villageId = site.villageId
-                ?: locations.villageAt(site.latitude, site.longitude)?.village?.id
-                ?: throw VillageNotFound("No village was found at the GPS point of \"${site.name}\". Move the point and send again.")
+    private suspend fun toRequest(queued: QueuedRegistration): CreateRegistrationDto =
+        CreateRegistrationDto(
+            category = queued.category,
+            role = queued.role,
+            person = queued.person,
+            membership = queued.membership,
+            sites = toSites(queued),
+            dataManagers = queued.dataManagers,
+            declaration = queued.declaration,
+        )
+
+    private suspend fun toAddRequest(queued: QueuedRegistration): AddRegistrationDto {
+        val p = queued.person
+        return AddRegistrationDto(
+            category = queued.category,
+            role = queued.role,
+            // Only the personal details the account does not have yet. Farmers only.
+            person = p.nationalId?.let { _ ->
+                PersonalDetailsDto(p.nationalId, p.gender, p.dateOfBirth, p.educationLevel, p.hasDisability)
+            },
+            membership = queued.membership,
+            sites = toSites(queued),
+            dataManagers = queued.dataManagers,
+            declaration = queued.declaration,
+        )
+    }
+
+    private suspend fun toSites(queued: QueuedRegistration): List<SiteDto> =
+        queued.sites.map { site ->
+            val villageId = site.villageId ?: villageFromGps(site)
             SiteDto(
                 name = site.name,
                 villageId = villageId,
@@ -152,14 +196,24 @@ class RegistrationRepository(
                 answers = site.answers,
             )
         }
-        return CreateRegistrationDto(
-            category = queued.category,
-            role = queued.role,
-            person = queued.person,
-            membership = queued.membership,
-            sites = sites,
-            declaration = queued.declaration,
-        )
+
+    /**
+     * Finds the village from the site's GPS point. Needs the server. The farmer can avoid this by choosing the
+     * village from the list, which works offline.
+     */
+    private suspend fun villageFromGps(site: QueuedSite): Int {
+        val match = try {
+            locations.villageAt(site.latitude, site.longitude)
+        } catch (e: HttpException) {
+            if (e.code() == 404) {
+                throw VillageNotFound(
+                    "The GPS point of \"${site.name}\" is not inside Rwanda. Choose the village from the list, or move the point, then send again.",
+                )
+            }
+            throw e
+        }
+        return match?.village?.id
+            ?: throw VillageNotFound("No village was found at the GPS point of \"${site.name}\". Choose the village from the list, then send again.")
     }
 
     private suspend fun markNeedsCheck(item: PendingRegistration, attempts: Int, message: String) {

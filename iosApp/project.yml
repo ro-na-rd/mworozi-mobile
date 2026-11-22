@@ -1,0 +1,28 @@
+name: Mworozi
+options:
+  deploymentTarget:
+    iOS: "15.0"
+targets:
+  Mworozi:
+    type: application
+    platform: iOS
+    sources:
+      - path: Mworozi
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: rw.mworozi.mobile
+        INFOPLIST_FILE: Mworozi/Info.plist
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        GENERATE_INFOPLIST_FILE: NO
+        FRAMEWORK_SEARCH_PATHS: "$(inherited) $(SRCROOT)/../shared/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)"
+        OTHER_LDFLAGS: "$(inherited) -framework MworoziShared"
+        # Where the app sends its requests. Testing from an iPhone on the same Wi-Fi: the PC's address and port 4001.
+        # Release: https://mworozi.rw/api/v1/
+        MWOROZI_API_BASE_URL: "http://192.168.1.69:4001/api/v1/"
+    preBuildScripts:
+      - name: Build Kotlin Multiplatform framework
+        script: |
+          cd "$SRCROOT/.."
+          ./gradlew :shared:embedAndSignAppleFrameworkForXcode
+        basedOnDependencyAnalysis: false

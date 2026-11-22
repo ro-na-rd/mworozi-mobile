@@ -7,6 +7,10 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import retrofit2.Retrofit
 import rw.mworozi.mobile.BuildConfig
+import rw.mworozi.mobile.data.AdminRepository
+import rw.mworozi.mobile.data.AuthRepository
+import rw.mworozi.mobile.data.DraftRepository
+import rw.mworozi.mobile.data.FarmRepository
 import rw.mworozi.mobile.data.LocationRepository
 import rw.mworozi.mobile.data.ReferenceRepository
 import rw.mworozi.mobile.data.RegistrationRepository
@@ -49,6 +53,10 @@ class AppContainer(context: Context) {
     private val database = AppDatabase.build(appContext)
 
     val reference = ReferenceRepository(api, json, appContext)
-    val locations = LocationRepository(api)
+    val locations = LocationRepository(api, appContext)
     val registrations = RegistrationRepository(database.pendingRegistrations(), api, locations, json, appContext)
+    val auth = AuthRepository(api, json, session)
+    val farms = FarmRepository(api, database.pendingRecords(), database.cache(), json, appContext, database.pendingBatches())
+    val drafts = DraftRepository(api, json)
+    val admin = AdminRepository(api, database.pendingDecisions(), database.cache(), json, appContext)
 }

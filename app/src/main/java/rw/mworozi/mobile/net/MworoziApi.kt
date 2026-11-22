@@ -1,8 +1,12 @@
 package rw.mworozi.mobile.net
 
+import okhttp3.ResponseBody
+import retrofit2.Response
 import retrofit2.http.Body
+import retrofit2.http.DELETE
 import retrofit2.http.GET
 import retrofit2.http.POST
+import retrofit2.http.PUT
 import retrofit2.http.Path
 import retrofit2.http.Query
 
@@ -24,6 +28,13 @@ interface MworoziApi {
     @GET("associations")
     suspend fun associations(@Query("category") category: String): List<AssociationDto>
 
+    @GET("locations/provinces")
+    suspend fun provinces(): List<AdminAreaDto>
+
+    /** The areas one level down: the districts of a province, the sectors of a district, and so on. */
+    @GET("locations/{id}/children")
+    suspend fun children(@Path("id") id: Int): List<AdminAreaDto>
+
     @GET("locations/locate")
     suspend fun locate(
         @Query("lat") lat: String,
@@ -34,6 +45,106 @@ interface MworoziApi {
     @POST("registrations")
     suspend fun createRegistration(@Body body: CreateRegistrationDto): RegistrationResultDto
 
+    /** Saves the registration on the server to finish later. */
+    @PUT("registration-drafts")
+    suspend fun saveDraft(@Body body: SaveDraftDto): Response<ResponseBody>
+
+    /** The registration this person (signed in) saved. Empty body when there is none. */
+    @GET("registration-drafts/mine")
+    suspend fun myDraft(): Response<ResponseBody>
+
+    /** Opens a registration saved by a new person, with the email and password they chose. */
+    @POST("registration-drafts/open")
+    suspend fun openDraft(@Body body: OpenDraftDto): Response<ResponseBody>
+
+    @DELETE("registration-drafts/mine")
+    suspend fun discardMyDraft(): Response<ResponseBody>
+
+    /** Another registration for the signed-in person, in a new category or role. 401 when not signed in. */
+    @POST("me/registrations")
+    suspend fun addRegistration(@Body body: AddRegistrationDto): RegistrationResultDto
+
     @GET("registrations/{reference}")
     suspend fun registrationStatus(@Path("reference") reference: String): RegistrationResultDto
+
+    /** 200 when signed in (the cookie is set); 202 when a second step is needed (see TwoStepDto). */
+    @POST("auth/sign-in")
+    suspend fun signIn(@Body body: SignInDto): Response<ResponseBody>
+
+    @POST("auth/sign-in/verify")
+    suspend fun verifySignIn(@Body body: VerifySignInDto): AuthUserDto
+
+    /** The signed-in farmer's farms. Needs the session cookie: 401 when not signed in. */
+    @GET("me/farms")
+    suspend fun farms(): List<FarmDto>
+
+    /** The poultry dashboard: the farm's batches and the numbers at the top. Poultry farms only. */
+    @GET("me/farms/{farmId}/poultry")
+    suspend fun poultryDashboard(@Path("farmId") farmId: String): PoultryDashboardDto
+
+    /** Registers a new batch (placement of chicks) on a poultry farm. */
+    @POST("me/farms/{farmId}/batches")
+    suspend fun addBatch(@Path("farmId") farmId: String, @Body body: NewBatchDto): BatchDto
+
+    @GET("me/farms/{farmId}/feed")
+    suspend fun feed(@Path("farmId") farmId: String): FeedInventoryDto
+
+    @GET("me/farms/{farmId}/sales")
+    suspend fun sales(@Path("farmId") farmId: String): SalesDto
+
+    @GET("me/farms/{farmId}/vaccinations")
+    suspend fun vaccinations(@Path("farmId") farmId: String): List<BatchScheduleDto>
+
+    @GET("me/farms/{farmId}/concerns")
+    suspend fun concerns(@Path("farmId") farmId: String): List<HealthConcernDto>
+
+    @GET("me/farms/{farmId}/vet-requests")
+    suspend fun vetRequests(@Path("farmId") farmId: String): List<VetRequestDto>
+
+    @GET("me/farms/{farmId}/quarterly")
+    suspend fun quarterly(@Path("farmId") farmId: String): QuarterlyDto
+
+    @GET("me/farms/{farmId}/eggs")
+    suspend fun eggs(@Path("farmId") farmId: String): EggProductionDto
+
+    @GET("me/farms/{farmId}/records")
+    suspend fun farmRecords(@Path("farmId") farmId: String): List<FarmRecordDto>
+
+    @POST("me/farms/{farmId}/records")
+    suspend fun addRecord(@Path("farmId") farmId: String, @Body body: NewRecordDto): FarmRecordDto
+
+    /** Chooses a new password. 204 on success; the raw response is read for its status code. */
+    @POST("auth/change-password")
+    suspend fun changePassword(@Body body: ChangePasswordDto): Response<ResponseBody>
+
+    /** Who is signed in, and the role in use (adminRole is null for a farmer). 401 when not signed in. */
+    @GET("auth/me")
+    suspend fun me(): AuthMeDto
+
+    /** Registrations to review. status: SUBMITTED, APPROVED or REJECTED; null for all. Admins and associations only. */
+    @GET("admin/members")
+    suspend fun adminMembers(@Query("status") status: String?): List<MemberDto>
+
+    @GET("admin/members/{reference}")
+    suspend fun adminMember(@Path("reference") reference: String): MemberDetailDto
+
+    // The decisions below answer with the raw response: the app reads the status code (409 = already decided),
+    // so a body it does not need is never parsed.
+
+    @POST("admin/members/{reference}/approve")
+    suspend fun approveMember(@Path("reference") reference: String): Response<ResponseBody>
+
+    @POST("admin/members/{reference}/reject")
+    suspend fun rejectMember(@Path("reference") reference: String, @Body body: RejectMemberDto): Response<ResponseBody>
+
+    /** Approves a farm added after the registration was approved. */
+    @POST("admin/members/{reference}/sites/{siteId}/approve")
+    suspend fun approveSite(@Path("reference") reference: String, @Path("siteId") siteId: String): Response<ResponseBody>
+
+    @POST("admin/members/{reference}/sites/{siteId}/reject")
+    suspend fun rejectSite(
+        @Path("reference") reference: String,
+        @Path("siteId") siteId: String,
+        @Body body: RejectMemberDto,
+    ): Response<ResponseBody>
 }

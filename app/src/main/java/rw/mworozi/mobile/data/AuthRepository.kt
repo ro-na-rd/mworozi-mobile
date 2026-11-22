@@ -1,0 +1,164 @@
+package rw.mworozi.mobile.data
+
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import retrofit2.HttpException
+import rw.mworozi.mobile.net.ChangePasswordDto
+import rw.mworozi.mobile.net.MworoziApi
+import rw.mworozi.mobile.net.SessionStore
+import rw.mworozi.mobile.net.SignInDto
+import rw.mworozi.mobile.net.TwoStepDto
+import rw.mworozi.mobile.net.VerifySignInDto
+import java.io.IOException
+
+/** Signing in with email and password, and the second step when the person has turned it on. */
+class AuthRepository(
+    private val api: MworoziApi,
+    private val json: Json,
+    private val session: SessionStore,
+) {
+
+    sealed interface SignInResult {
+        /** The session cookie is now stored; farm screens can load. */
+        data object SignedIn : SignInResult
+
+        /** A code was sent (email) or comes from the authenticator app. Finish with [verify]. */
+        data class NeedsCode(val token: String, val method: String) : SignInResult
+
+        data class Failed(val message: String) : SignInResult
+    }
+
+    /** True when a session cookie is stored. The server may still have expired it; then a farm call returns 401. */
+    val isSignedIn: Boolean get() = session.cookieValue() != null
+
+    /** The administrator role saved for this phone's session, or null for a farmer (or nobody signed in). */
+    val adminRole: String? get() = session.adminRole()
+
+    /** True when the signed-in person administers something: the admin and association screens apply. */
+    val isAdmin: Boolean get() = adminRole != null
+
+    val adminName: String? get() = session.adminName()
+
+    val adminScope: String? get() = session.adminScope()
+
+    /** True until the person has chosen their own password (an issued one was used to sign in). */
+    val mustChangePassword: Boolean get() = session.mustChangePassword()
+
+    sealed interface ChangePasswordResult {
+        data object Changed : ChangePasswordResult
+        data class Failed(val message: String) : ChangePasswordResult
+    }
+
+    /** Chooses a new password. The server signs out the person's other browsers and emails a notice. */
+    suspend fun changePassword(current: String, new: String): ChangePasswordResult = try {
+        val response = api.changePassword(ChangePasswordDto(currentPassword = current, newPassword = new))
+        val code = response.code()
+        val errorText = response.errorBody()?.string().orEmpty()
+        response.body()?.close()
+        when {
+            response.isSuccessful -> {
+                refreshRole()
+                ChangePasswordResult.Changed
+            }
+            code == 401 -> ChangePasswordResult.Failed("Your sign-in has ended. Sign in again.")
+            // The server says which rule failed, e.g. "Do not use your name in the password." Show that.
+            code == 400 -> ChangePasswordResult.Failed(
+                serverMessage(errorText)
+                    ?: "The current password is not correct, or the new one is not strong enough: at least 12 characters, letters and a number, and not your name.",
+            )
+            else -> ChangePasswordResult.Failed("The server is not available. Try again later.")
+        }
+    } catch (e: IOException) {
+        ChangePasswordResult.Failed("No connection. Change the password when the phone is online.")
+    }
+
+    /**
+     * Asks the server who is signed in and keeps their administrator role on the phone.
+     * UPDATED: the role is current. OFFLINE: no answer; the saved role is kept. SIGNED_OUT: the server no longer knows the session.
+     */
+    suspend fun refreshRole(): RoleRefresh = try {
+        val me = api.me()
+        val scope = me.association?.name?.takeIf { it.isNotBlank() }
+            ?: me.organisation?.name?.takeIf { it.isNotBlank() }
+            ?: if (me.adminRole == "SYSTEM_ADMIN") "All associations" else null
+        session.saveAdminRole(
+            role = me.adminRole,
+            name = listOf(me.firstName, me.lastName).filter { it.isNotBlank() }.joinToString(" ").ifBlank { null },
+            scope = scope,
+            mustChange = me.mustChangePassword,
+        )
+        RoleRefresh.UPDATED
+    } catch (e: HttpException) {
+        if (e.code() == 401) {
+            session.save(null)
+            RoleRefresh.SIGNED_OUT
+        } else {
+            RoleRefresh.OFFLINE
+        }
+    } catch (e: IOException) {
+        RoleRefresh.OFFLINE
+    }
+
+    enum class RoleRefresh { UPDATED, OFFLINE, SIGNED_OUT }
+
+    suspend fun signIn(identifier: String, password: String): SignInResult = try {
+        val response = api.signIn(SignInDto(identifier.trim(), password))
+        when {
+            // 202: a second step is needed. The answer carries a token to finish with.
+            response.code() == 202 -> {
+                val two = json.decodeFromString(TwoStepDto.serializer(), response.body()?.string().orEmpty())
+                if (two.token.isBlank()) {
+                    SignInResult.Failed("The server asked for a second step but did not say how. Try again.")
+                } else {
+                    SignInResult.NeedsCode(two.token, two.method)
+                }
+            }
+            response.isSuccessful -> {
+                refreshRole()
+                SignInResult.SignedIn
+            }
+            response.code() == 401 -> SignInResult.Failed("The email or password is not correct.")
+            response.code() == 400 -> SignInResult.Failed("Check the email and password, then try again.")
+            else -> SignInResult.Failed("The server is not available. Try again later.")
+        }
+    } catch (e: IOException) {
+        SignInResult.Failed("No connection. Sign in when the phone is online.")
+    } catch (e: SerializationException) {
+        SignInResult.Failed("The server sent an answer the app does not understand.")
+    }
+
+    suspend fun verify(token: String, code: String): SignInResult = try {
+        api.verifySignIn(VerifySignInDto(token = token, code = code.trim()))
+        refreshRole()
+        SignInResult.SignedIn
+    } catch (e: HttpException) {
+        if (e.code() == 400 || e.code() == 401) {
+            SignInResult.Failed("That code is not correct, or it has expired. Sign in again.")
+        } else {
+            SignInResult.Failed("The server is not available. Try again later.")
+        }
+    } catch (e: IOException) {
+        SignInResult.Failed("No connection. Enter the code when the phone is online.")
+    }
+
+    /**
+     * The message from an API error, e.g. "newPassword: Do not use your name in the password." becomes
+     * "Do not use your name in the password.". Null when the answer has no readable message.
+     */
+    private fun serverMessage(body: String): String? = try {
+        when (val message = json.parseToJsonElement(body).jsonObject["message"]) {
+            is JsonArray -> message.joinToString(" ") { it.jsonPrimitive.content }
+            is JsonPrimitive -> message.content
+            else -> null
+        }?.let { if (": " in it) it.substringAfter(": ") else it }?.ifBlank { null }
+    } catch (e: Exception) {
+        null
+    }
+
+    /** Forgets the session on this phone. The server keeps its own record until it expires. */
+    fun signOut() = session.save(null)
+}

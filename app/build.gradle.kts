@@ -34,12 +34,19 @@ android {
     }
 
     compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
+        sourceCompatibility = JavaVersion.VERSION_21
+        targetCompatibility = JavaVersion.VERSION_21
     }
 }
 
+// Keep Java, Kotlin and KSP on the same JDK. Otherwise Gradle fails with "Inconsistent JVM-target compatibility".
+kotlin {
+    jvmToolchain(21)
+}
+
 dependencies {
+    implementation(project(":shared"))
+
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
 

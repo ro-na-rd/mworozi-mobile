@@ -15,15 +15,52 @@ class SessionStore(context: Context) {
 
     fun cookieValue(): String? = prefs.getString(KEY, null)
 
+    /** Saving no cookie means signed out: the role of that session is forgotten too. */
     fun save(value: String?) {
         prefs.edit().apply {
-            if (value.isNullOrEmpty()) remove(KEY) else putString(KEY, value)
+            if (value.isNullOrEmpty()) {
+                remove(KEY)
+                remove(ROLE_KEY)
+                remove(ROLE_NAME_KEY)
+                remove(ROLE_SCOPE_KEY)
+                remove(MUST_CHANGE_KEY)
+            } else {
+                putString(KEY, value)
+            }
         }.apply()
+    }
+
+    /** The administrator role of the signed-in person (SYSTEM_ADMIN, NATIONAL_ADMIN, ASSOCIATION_ADMIN), or null for a farmer. */
+    fun adminRole(): String? = prefs.getString(ROLE_KEY, null)
+
+    /** Their name, and where their role applies (an association's name, or the government body). */
+    fun adminName(): String? = prefs.getString(ROLE_NAME_KEY, null)
+
+    fun adminScope(): String? = prefs.getString(ROLE_SCOPE_KEY, null)
+
+    /** True when the person must choose their own password before using the app. */
+    fun mustChangePassword(): Boolean = prefs.getBoolean(MUST_CHANGE_KEY, false)
+
+    fun saveAdminRole(role: String?, name: String?, scope: String?, mustChange: Boolean) {
+        prefs.edit().apply {
+            putOrRemove(ROLE_KEY, role)
+            putOrRemove(ROLE_NAME_KEY, name)
+            putOrRemove(ROLE_SCOPE_KEY, scope)
+            putBoolean(MUST_CHANGE_KEY, mustChange)
+        }.apply()
+    }
+
+    private fun android.content.SharedPreferences.Editor.putOrRemove(key: String, value: String?) {
+        if (value.isNullOrEmpty()) remove(key) else putString(key, value)
     }
 
     companion object {
         const val COOKIE_NAME = "mworozi_session"
         private const val KEY = "cookie"
+        private const val ROLE_KEY = "adminRole"
+        private const val ROLE_NAME_KEY = "adminName"
+        private const val ROLE_SCOPE_KEY = "adminScope"
+        private const val MUST_CHANGE_KEY = "mustChangePassword"
     }
 }
 

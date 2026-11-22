@@ -16,3 +16,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "mworozi-mobile"
 include(":app")
+include(":shared")

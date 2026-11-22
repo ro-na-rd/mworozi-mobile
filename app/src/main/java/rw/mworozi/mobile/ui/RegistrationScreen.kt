@@ -1,5 +1,7 @@
 package rw.mworozi.mobile.ui
+import rw.mworozi.mobile.i18n.t
 
+import rw.mworozi.mobile.net.AdminAreaDto
 import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -31,6 +33,14 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.FilterChip
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -86,13 +96,13 @@ fun RegistrationScreen(viewModel: RegistrationViewModel, onFinished: () -> Unit)
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 if (state.step != Step.ROLE) {
-                    OutlinedButton(onClick = viewModel::back, modifier = Modifier.weight(1f)) { Text("Back") }
+                    OutlinedButton(onClick = viewModel::back, modifier = Modifier.weight(1f)) { Text(t("Back")) }
                 }
                 Button(
                     onClick = { if (state.step == Step.REVIEW) viewModel.submit() else viewModel.next() },
                     modifier = Modifier.weight(1f),
                 ) {
-                    Text(if (state.step == Step.REVIEW) "Save and send" else "Next")
+                    Text(if (state.step == Step.REVIEW) t("Save and send") else "Next")
                 }
             }
         },
@@ -105,20 +115,33 @@ fun RegistrationScreen(viewModel: RegistrationViewModel, onFinished: () -> Unit)
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            StepProgress(index = state.step.ordinal, total = Step.entries.size, title = state.step.title)
             if (state.problems.isNotEmpty()) {
-                Card {
-                    Column(Modifier.padding(12.dp)) {
-                        state.problems.forEach { problem ->
-                            Text(problem, color = MaterialTheme.colorScheme.error)
-                        }
+                SectionCard {
+                    state.problems.forEach { problem ->
+                        Text(problem, color = MaterialTheme.colorScheme.error)
                     }
                 }
             }
-            when (state.step) {
-                Step.ROLE -> RoleStep(state, viewModel)
-                Step.ABOUT -> AboutStep(state, viewModel)
-                Step.SITES -> SitesStep(state, viewModel)
-                Step.REVIEW -> ReviewStep(state, viewModel)
+            state.notice?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+            // Each step slides in from the side it comes from (forward: right, back: left).
+            AnimatedContent(
+                targetState = state.step,
+                transitionSpec = {
+                    val forward = targetState.ordinal > initialState.ordinal
+                    (slideInHorizontally(tween(280)) { if (forward) it / 5 else -it / 5 } + fadeIn(tween(280))) togetherWith
+                        (slideOutHorizontally(tween(280)) { if (forward) -it / 5 else it / 5 } + fadeOut(tween(200)))
+                },
+                label = "step",
+            ) { step ->
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    when (step) {
+                        Step.ROLE -> RoleStep(state, viewModel)
+                        Step.ABOUT -> AboutStep(state, viewModel)
+                        Step.SITES -> SitesStep(state, viewModel)
+                        Step.REVIEW -> ReviewStep(state, viewModel)
+                    }
+                }
             }
         }
     }
@@ -135,16 +158,43 @@ private fun RoleStep(state: RegistrationUiState, vm: RegistrationViewModel) {
     }
 
     Text("What do you do?", style = MaterialTheme.typography.titleMedium)
-    state.categories.forEach { category ->
-        RadioRow(selected = state.category?.code == category.code, label = category.name) {
-            vm.selectCategory(category)
+    state.categories.forEachIndexed { index, category ->
+        Appear(index) {
+            ChoiceCard(
+                selected = state.category?.code == category.code,
+                title = category.name,
+                description = category.description,
+                image = categoryImage(category.code),
+                onClick = { vm.selectCategory(category) },
+            )
         }
     }
 
-    state.category?.roles.orEmpty().forEach { role: RoleDto ->
-        RadioRow(selected = state.role?.code == role.code, label = role.title, description = role.description) {
-            vm.selectRole(role)
+    state.category?.roles.orEmpty().forEachIndexed { index, role: RoleDto ->
+        Appear(index) {
+            ChoiceCard(
+                selected = state.role?.code == role.code,
+                title = role.title,
+                description = role.description,
+                onClick = { vm.selectRole(role) },
+            )
         }
+    }
+
+    Spacer(Modifier.height(8.dp))
+    Text("Continue a saved registration", style = MaterialTheme.typography.titleMedium)
+    if (state.signedIn) {
+        OutlinedButton(onClick = vm::openMine) { Text("Open my saved registration") }
+    } else {
+        var savedEmail by remember { mutableStateOf("") }
+        var savedPassword by remember { mutableStateOf("") }
+        Text(
+            t("Saved on the web or on another phone? Enter the email and password you saved with."),
+            style = MaterialTheme.typography.bodySmall,
+        )
+        Field(t("Email"), savedEmail, keyboard = KeyboardType.Email) { savedEmail = it }
+        Field(t("Password"), savedPassword, password = true) { savedPassword = it }
+        OutlinedButton(onClick = { vm.openSaved(savedEmail, savedPassword) }) { Text("Open saved registration") }
     }
 }
 
@@ -155,59 +205,75 @@ private fun AboutStep(state: RegistrationUiState, vm: RegistrationViewModel) {
     val p = state.person
     val m = state.membership
 
-    Text("Your details", style = MaterialTheme.typography.titleMedium)
-    Field("First name", p.firstName) { v -> vm.updatePerson { it.copy(firstName = v) } }
-    Field("Last name", p.lastName) { v -> vm.updatePerson { it.copy(lastName = v) } }
-    Field("Phone (07…)", p.phone, keyboard = KeyboardType.Phone) { v -> vm.updatePerson { it.copy(phone = v) } }
-    Field("Email", p.email, keyboard = KeyboardType.Email) { v -> vm.updatePerson { it.copy(email = v) } }
-    Field(
-        label = "Password (12+ characters, letters and a number)",
-        value = p.password,
-        password = true,
-    ) { v -> vm.updatePerson { it.copy(password = v) } }
+    if (state.signedIn) {
+        SectionCard {
+            Text(
+                t("You are signed in, so your name, phone, email and password are not asked again. Only the details below are needed."),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+    } else {
+        SectionCard {
+            SectionHeader(t("Your details"), t("Used to sign in and to follow your registration."))
+            Field(t("First name"), p.firstName) { v -> vm.updatePerson { it.copy(firstName = v) } }
+            Field(t("Last name"), p.lastName) { v -> vm.updatePerson { it.copy(lastName = v) } }
+            Field(t("Phone (07…)"), p.phone, keyboard = KeyboardType.Phone) { v -> vm.updatePerson { it.copy(phone = v) } }
+            Field(t("Email"), p.email, keyboard = KeyboardType.Email) { v -> vm.updatePerson { it.copy(email = v) } }
+            Field(
+                label = t("Password (12+ characters, letters and a number)"),
+                value = p.password,
+                password = true,
+            ) { v -> vm.updatePerson { it.copy(password = v) } }
+        }
+    }
 
     if (state.isFarmer) {
-        Text("Farmer details", style = MaterialTheme.typography.titleMedium)
-        Field("National ID (16 digits)", p.nationalId, keyboard = KeyboardType.Number) { v ->
-            vm.updatePerson { it.copy(nationalId = v.filter { c -> c.isDigit() }.take(16)) }
-        }
-        Text("Gender")
-        RadioRow(selected = p.gender == "FEMALE", label = "Female") { vm.updatePerson { it.copy(gender = "FEMALE") } }
-        RadioRow(selected = p.gender == "MALE", label = "Male") { vm.updatePerson { it.copy(gender = "MALE") } }
-        Field("Date of birth (YYYY-MM-DD)", p.dateOfBirth) { v -> vm.updatePerson { it.copy(dateOfBirth = v) } }
-        Text("Education level")
-        if (state.educationOptions.isEmpty()) Text("Loading the education levels… connect to the internet once.")
-        state.educationOptions.forEach { option ->
-            RadioRow(selected = p.educationLevel == option.value, label = option.label) {
-                vm.updatePerson { it.copy(educationLevel = option.value) }
+        SectionCard {
+            SectionHeader(t("Farmer details"), t("Required for farmers."))
+            Field(t("National ID (16 digits)"), p.nationalId, keyboard = KeyboardType.Number) { v ->
+                vm.updatePerson { it.copy(nationalId = v.filter { c -> c.isDigit() }.take(16)) }
             }
+            Text(t("Gender"), style = MaterialTheme.typography.labelLarge)
+            RadioRow(selected = p.gender == "FEMALE", label = t("Female")) { vm.updatePerson { it.copy(gender = "FEMALE") } }
+            RadioRow(selected = p.gender == "MALE", label = t("Male")) { vm.updatePerson { it.copy(gender = "MALE") } }
+            Field(t("Date of birth (YYYY-MM-DD)"), p.dateOfBirth) { v -> vm.updatePerson { it.copy(dateOfBirth = v) } }
+            Text(t("Education level"), style = MaterialTheme.typography.labelLarge)
+            if (state.educationOptions.isEmpty()) Text(t("Loading…"), style = MaterialTheme.typography.bodySmall)
+            state.educationOptions.forEach { option ->
+                RadioRow(selected = p.educationLevel == option.value, label = option.label) {
+                    vm.updatePerson { it.copy(educationLevel = option.value) }
+                }
+            }
+            YesNo(t("Do you have a disability?"), p.hasDisability) { v -> vm.updatePerson { it.copy(hasDisability = v) } }
         }
-        YesNo("Do you have a disability?", p.hasDisability) { v -> vm.updatePerson { it.copy(hasDisability = v) } }
     }
 
-    Text("Association", style = MaterialTheme.typography.titleMedium)
-    YesNo("Are you a member of an association?", m.isMember) { v -> vm.updateMembership { it.copy(isMember = v) } }
-    if (m.isMember == true) {
-        if (state.associations.isEmpty()) Text("Loading the associations… connect to the internet once.")
-        state.associations.forEach { association ->
-            RadioRow(selected = m.associationCode == association.code, label = association.name) {
-                vm.updateMembership { it.copy(associationCode = association.code) }
+    SectionCard {
+        SectionHeader(t("Association"), t("Members are reviewed by their association. Others are reviewed by RAB."))
+        YesNo(t("Are you a member of an association?"), m.isMember) { v -> vm.updateMembership { it.copy(isMember = v) } }
+        if (m.isMember == true) {
+            if (state.associations.isEmpty()) Text(t("Loading…"), style = MaterialTheme.typography.bodySmall)
+            state.associations.forEach { association ->
+                RadioRow(selected = m.associationCode == association.code, label = association.name) {
+                    vm.updateMembership { it.copy(associationCode = association.code) }
+                }
             }
+            Field(t("Member ID (optional)"), m.memberId) { v -> vm.updateMembership { it.copy(memberId = v) } }
         }
-        Field("Member ID (optional)", m.memberId) { v -> vm.updateMembership { it.copy(memberId = v) } }
     }
 
-    Text("Business", style = MaterialTheme.typography.titleMedium)
-    YesNo("Is your farm or business registered with RDB?", m.rdbRegistered) { v ->
-        vm.updateMembership { it.copy(rdbRegistered = v) }
-    }
-    if (m.rdbRegistered == true) {
-        Field("TIN (9 digits)", m.tin, keyboard = KeyboardType.Number) { v ->
-            vm.updateMembership { it.copy(tin = v.filter { c -> c.isDigit() }.take(9)) }
+    SectionCard {
+        SectionHeader(t("Business"))
+        YesNo(t("Is your farm or business registered with RDB?"), m.rdbRegistered) { v ->
+            vm.updateMembership { it.copy(rdbRegistered = v) }
+        }
+        if (m.rdbRegistered == true) {
+            Field(t("TIN (9 digits)"), m.tin, keyboard = KeyboardType.Number) { v ->
+                vm.updateMembership { it.copy(tin = v.filter { c -> c.isDigit() }.take(9)) }
+            }
         }
     }
 }
-
 // ---- Step 3 ----
 
 @Composable
@@ -232,14 +298,14 @@ private fun SitesStep(state: RegistrationUiState, vm: RegistrationViewModel) {
     state.locateMessage?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
 
     state.sites.forEachIndexed { index, site ->
-        Card {
+        SectionCard {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    if (state.sites.size > 1) "Site ${index + 1}" else "Your farm or site",
+                    if (state.sites.size > 1) "Site ${index + 1}" else t("Your farm or site"),
                     style = MaterialTheme.typography.titleMedium,
                 )
-                Field("Name", site.name) { v -> vm.updateSite(index) { it.copy(name = v) } }
-                Field("UPI (optional)", site.upi) { v -> vm.updateSite(index) { it.copy(upi = v) } }
+                Field(t("Name"), site.name) { v -> vm.updateSite(index) { it.copy(name = v) } }
+                Field(t("UPI (optional)"), site.upi) { v -> vm.updateSite(index) { it.copy(upi = v) } }
 
                 OutlinedButton(
                     onClick = {
@@ -250,7 +316,7 @@ private fun SitesStep(state: RegistrationUiState, vm: RegistrationViewModel) {
                             permissions.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
                         }
                     },
-                ) { Text(if (site.latitude == null) "Record GPS location" else "Record GPS location again") }
+                ) { Text(if (site.latitude == null) t("Record GPS location") else t("Record GPS location again")) }
 
                 val lat = site.latitude
                 val lng = site.longitude
@@ -261,10 +327,18 @@ private fun SitesStep(state: RegistrationUiState, vm: RegistrationViewModel) {
                     when {
                         site.village != null && site.villageIsExact -> "Village: ${site.village.name}"
                         site.village != null -> "Nearest village: ${site.village.name}"
-                        else -> "Village: found when the registration is sent"
+                        else -> t("Village: found when the registration is sent")
                     },
                     style = MaterialTheme.typography.bodySmall,
                 )
+
+                // The village can also be chosen from the lists, as on the web (the GPS point is still recorded).
+                val browser = state.browser?.takeIf { it.site == index }
+                if (browser == null) {
+                    OutlinedButton(onClick = { vm.openVillageBrowser(index) }) { Text("Choose the village from the list") }
+                } else {
+                    VillageBrowserView(browser, onChoose = vm::chooseArea, onBack = vm::browserBack, onClose = vm::closeVillageBrowser)
+                }
 
                 state.questions
                     .filter { RegistrationRules.isAsked(it, site.answers) }
@@ -344,21 +418,107 @@ private fun QuestionField(question: QuestionDto, answer: JsonElement?, onChange:
     }
 }
 
+/** Choose a village one level at a time: province â†’ district â†’ sector â†’ cell â†’ village. */
+@Composable
+private fun VillageBrowserView(
+    browser: VillageBrowser,
+    onChoose: (AdminAreaDto) -> Unit,
+    onBack: () -> Unit,
+    onClose: () -> Unit,
+) {
+    SectionCard {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                if (browser.path.isEmpty()) t("Choose the province") else browser.path.joinToString(" â€º ") { it.name },
+                style = MaterialTheme.typography.bodySmall,
+            )
+            if (browser.loading) Text("Loading…")
+            browser.options.forEach { area ->
+                RadioRow(selected = false, label = area.name, description = area.level?.lowercase()) { onChoose(area) }
+            }
+            if (!browser.loading && browser.options.isEmpty()) Text("Nothing to choose here.")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = onBack) { Text(if (browser.path.isEmpty()) "Close" else "Back") }
+                if (browser.path.isNotEmpty()) TextButton(onClick = onClose) { Text(t("Cancel")) }
+            }
+        }
+    }
+}
+
 // ---- Step 4 ----
 
 @Composable
 private fun ReviewStep(state: RegistrationUiState, vm: RegistrationViewModel) {
     val p = state.person
+    SectionCard {
+        SectionHeader(t("Your registration"), t("Tap a section to change it."))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { vm.goTo(Step.ROLE) }) { Text(t("Category")) }
+            OutlinedButton(onClick = { vm.goTo(Step.ABOUT) }) { Text(t("About you")) }
+            OutlinedButton(onClick = { vm.goTo(Step.SITES) }) { Text(t("Farms")) }
+        }
+    }
     Text("Check the details", style = MaterialTheme.typography.titleMedium)
-    Text("Name: ${p.firstName} ${p.lastName}")
-    Text("Phone: ${p.phone}")
-    Text("Category and role: ${state.category?.name.orEmpty()} · ${state.role?.title.orEmpty()}")
+    if (!state.signedIn) {
+        Text("Name: ${p.firstName} ${p.lastName}")
+        Text("Phone: ${p.phone}")
+    }
+    Text("Category and role: ${state.category?.name.orEmpty()} Â· ${state.role?.title.orEmpty()}")
     Text("Sites: ${state.sites.size}")
+
+    if (state.supportsDataManagers) {
+        Text("Data managers (optional)", style = MaterialTheme.typography.titleMedium)
+        Text(
+            t("People who record for you, such as a family member or a hired helper. They get an email invitation to sign in."),
+            style = MaterialTheme.typography.bodySmall,
+        )
+        state.helpers.forEachIndexed { index, helper ->
+            SectionCard {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Data manager ${index + 1}", style = MaterialTheme.typography.titleSmall)
+                    Field(t("Name"), helper.name) { v -> vm.updateHelper(index) { it.copy(name = v) } }
+                    Field(t("Phone (07…)"), helper.phone, keyboard = KeyboardType.Phone) { v -> vm.updateHelper(index) { it.copy(phone = v) } }
+                    Field(t("Email"), helper.email, keyboard = KeyboardType.Email) { v -> vm.updateHelper(index) { it.copy(email = v) } }
+                    Text(t("Relationship"))
+                    RELATIONSHIP_LABELS.forEach { (value, label) ->
+                        RadioRow(selected = helper.relationship == value, label = label) {
+                            vm.updateHelper(index) { it.copy(relationship = value) }
+                        }
+                    }
+                    Text("What they can record")
+                    DATA_MANAGER_ACCESS[state.category?.code].orEmpty().forEach { (value, label) ->
+                        RadioRow(selected = helper.access == value, label = label) { vm.updateHelper(index) { it.copy(access = value) } }
+                    }
+                    if (state.sites.size > 1) {
+                        Text("Sites they record for (none ticked: all of them)")
+                        state.sites.forEachIndexed { siteIndex, site ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Checkbox(
+                                    checked = siteIndex in helper.sites,
+                                    onCheckedChange = { on ->
+                                        vm.updateHelper(index) { h ->
+                                            h.copy(sites = if (on) h.sites + siteIndex else h.sites - siteIndex)
+                                        }
+                                    },
+                                )
+                                Text(site.name.ifBlank { "Site ${siteIndex + 1}" })
+                            }
+                        }
+                    }
+                    TextButton(onClick = { vm.removeHelper(index) }) { Text("Remove this data manager") }
+                }
+            }
+        }
+        OutlinedButton(onClick = vm::addHelper, modifier = Modifier.fillMaxWidth()) { Text("Add a data manager") }
+    }
+
+    Spacer(Modifier.height(4.dp))
     Text(
-        "This is saved on this phone first. It is sent as soon as there is a connection, " +
+        t("This is saved on this phone first. It is sent as soon as there is a connection, ") +
             "so you can finish here even without network.",
         style = MaterialTheme.typography.bodySmall,
     )
+    OutlinedButton(onClick = vm::saveForLater, modifier = Modifier.fillMaxWidth()) { Text("Save for later") }
     Spacer(Modifier.height(4.dp))
     Row(verticalAlignment = Alignment.CenterVertically) {
         Checkbox(checked = state.declaration, onCheckedChange = { vm.setDeclaration(it) })
@@ -409,10 +569,11 @@ private fun RadioRow(selected: Boolean, label: String, description: String? = nu
 
 @Composable
 private fun YesNo(question: String, value: Boolean?, onChange: (Boolean) -> Unit) {
-    Text(question)
-    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-        RadioRow(selected = value == true, label = "Yes") { onChange(true) }
-        RadioRow(selected = value == false, label = "No") { onChange(false) }
+    Text(question, style = MaterialTheme.typography.bodyMedium)
+    // Two compact choices side by side, so each answer is one tap.
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilterChip(selected = value == true, onClick = { onChange(true) }, label = { Text(t("Yes")) })
+        FilterChip(selected = value == false, onClick = { onChange(false) }, label = { Text(t("No")) })
     }
 }
 

@@ -11,5 +11,6 @@ class MworoziApp : Application() {
     override fun onCreate() {
         super.onCreate()
         container = AppContainer(this)
+        rw.mworozi.mobile.i18n.Strings.init(this)
     }
 }

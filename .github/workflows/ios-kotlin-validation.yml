@@ -1,0 +1,53 @@
+name: Kotlin iOS validation
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools platforms;android-35 build-tools;35.0.0
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate --spec iosApp/project.yml
+
+      - name: Build iOS app
+        run: |
+          xcodebuild \
+            -project iosApp/Mworozi.xcodeproj \
+            -scheme Mworozi \
+            -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
+      - name: Build iOS Kotlin framework
+        run: ./gradlew :shared:linkReleaseFrameworkIosSimulatorArm64
+
+      - name: Test shared Kotlin code
+        run: |
+          ./gradlew :shared:iosSimulatorArm64Test
+          ./gradlew :shared:testDebugUnitTest
+
+      - name: Test Android app
+        run: ./gradlew :app:testDebugUnitTest

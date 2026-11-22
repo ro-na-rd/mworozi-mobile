@@ -11,6 +11,7 @@ import kotlinx.serialization.json.JsonObject
 data class CategoryDto(
     val code: String = "",
     val name: String = "",
+    val description: String? = null,
     val roles: List<RoleDto>? = null,
 )
 
@@ -117,6 +118,20 @@ data class SiteDto(
     val answers: JsonObject,
 )
 
+/** Someone who records for the farmer (a data manager). Poultry farmers and beekeepers only. */
+@Serializable
+data class DataManagerDto(
+    val name: String,
+    val phone: String,
+    val email: String,
+    /** FAMILY, HIRED_HELPER, COOPERATIVE_ASSISTANT or OTHER. */
+    val relationship: String,
+    /** The access level of the category, e.g. DAILY_RECORDS (poultry) or VIEW_ONLY (apiculture). */
+    val access: String,
+    /** Positions in `sites` they record for (0 is the first). Empty: all of them. */
+    val sites: List<Int>? = null,
+)
+
 @Serializable
 data class CreateRegistrationDto(
     val category: String,
@@ -124,7 +139,29 @@ data class CreateRegistrationDto(
     val person: PersonDto,
     val membership: MembershipDto,
     val sites: List<SiteDto>,
+    val dataManagers: List<DataManagerDto>? = null,
     val declaration: Boolean,
+)
+
+/** Body of POST /me/registrations: another registration for a signed-in person. Personal details only if not on the account. */
+@Serializable
+data class AddRegistrationDto(
+    val category: String,
+    val role: String,
+    val person: PersonalDetailsDto? = null,
+    val membership: MembershipDto,
+    val sites: List<SiteDto>,
+    val dataManagers: List<DataManagerDto>? = null,
+    val declaration: Boolean,
+)
+
+@Serializable
+data class PersonalDetailsDto(
+    val nationalId: String? = null,
+    val gender: String? = null,
+    val dateOfBirth: String? = null,
+    val educationLevel: String? = null,
+    val hasDisability: Boolean? = null,
 )
 
 /**
@@ -138,7 +175,10 @@ data class QueuedRegistration(
     val person: PersonDto,
     val membership: MembershipDto,
     val sites: List<QueuedSite>,
+    val dataManagers: List<DataManagerDto>? = null,
     val declaration: Boolean,
+    /** True for another registration by a signed-in person (POST /me/registrations). */
+    val addToAccount: Boolean = false,
 )
 
 @Serializable

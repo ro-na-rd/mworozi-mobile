@@ -13,17 +13,22 @@ import rw.mworozi.mobile.MworoziApp
 import rw.mworozi.mobile.data.SendOutcome
 import java.util.concurrent.TimeUnit
 
-/** Sends the registrations waiting in the outbox. Runs only when the phone has a connection. */
+/** Sends what is waiting in the outbox (registrations and daily records). Runs only when the phone has a connection. */
 class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result {
-        val registrations = (applicationContext as MworoziApp).container.registrations
+        val container = (applicationContext as MworoziApp).container
+        val registrations = container.registrations
         registrations.recoverInterrupted()
+        container.farms.recoverInterrupted()
+        container.admin.recoverInterrupted()
 
         var retryLater = false
         for (item in registrations.due()) {
             if (registrations.send(item) == SendOutcome.RETRY) retryLater = true
         }
+        if (container.farms.sendPending()) retryLater = true
+        if (container.admin.sendPending()) retryLater = true
         return if (retryLater) Result.retry() else Result.success()
     }
 }
@@ -38,6 +43,8 @@ object SyncScheduler {
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
             .build()
         WorkManager.getInstance(context)
-            .enqueueUniqueWork(UNIQUE_NAME, ExistingWorkPolicy.APPEND_OR_REPLACE, request)
+            // REPLACE, not APPEND: a fresh request resets the retry back-off, which otherwise can grow to hours
+            // after a few failed attempts, so a saved registration would not be sent when the phone is online again.
+            .enqueueUniqueWork(UNIQUE_NAME, ExistingWorkPolicy.REPLACE, request)
     }
 }

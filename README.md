@@ -1,35 +1,42 @@
-# mworozi mobile (Android)
+# Mworozi mobile
 
-The mobile app for mworozi, built in Kotlin with Jetpack Compose. It uses the same backend as the web app
+The Android app for Mworozi, built in Kotlin with Jetpack Compose. It uses the same backend as the web app
 ([mworozi-backend](https://github.com/aZul-tech/mworozi-backend)) and works offline for registration.
 
 Read [docs/ANALYSIS.md](docs/ANALYSIS.md) first: it covers the web flow, the API contract, the offline design
-and the plan for the farm management screens.
+and the farm management screens.
 
 ## Status
 
-Phase 1 (this commit) is a scaffold that has **not been compiled yet**. The Android SDK and Gradle were not
-available on the machine where it was written. Open the project in Android Studio and build it before relying on it.
+The Android app remains the production-ready client, with its existing Room/WorkManager registration and farm
+management flows. A Kotlin Multiplatform `shared` module now contains a second, shared Compose flow for registration
+and basic farmer management. On Android, open **Shared registration and management** from the home screen to try it;
+the iOS app target uses that same Kotlin UI and shared offline queues.
 
-What is in place:
+**iPhone support is still in progress, not yet validated for release.** This repository includes an iOS app
+bootstrap and XcodeGen project specification, but an iOS build, install, sign-in, and end-to-end server workflow
+have not yet been verified. An Android APK cannot be installed on iPhone. Final iPhone validation and distribution
+require macOS and Xcode.
 
-- **Registration wizard:** category and role, about you (personal details, membership, RDB), farms or sites
-  (GPS point, village lookup, questions per role), review and send.
-- **Offline outbox:** a registration is saved on the phone first (Room), then sent by WorkManager when there is a
-  connection. Statuses: waiting, sending, sent, not sent (fix the details), check the portal (possible duplicate).
-- **Cached reference data:** categories, questions, options and associations are kept on the phone after each
-  successful load.
-- **Validation:** the same checks as the API (phone, national ID, password, required questions), tested in
-  `app/src/test`.
+The shared registration flow saves submissions locally and syncs when online or when the user requests a sync.
+Its reference data must be loaded once while online before first-time offline registration; it does not yet share
+the Android Room database or its WorkManager background sync. The shared farmer-management screen currently
+supports farm selection, daily records, and an offline record queue; it is not yet equivalent to the full Android
+farm-management feature set.
 
-Not yet in place (phase 2 and later): sign-in and two-step codes, data managers, editing or deleting an item in
-the outbox, the full village browser, farm management, encrypted session storage, release signing.
+The GitHub Actions workflow at `.github/workflows/ios-kotlin-validation.yml` generates the Xcode project, builds
+the iOS Simulator app and shared framework, and runs shared and Android tests on macOS. It does not publish or
+sign an iPhone app. Check the repository's **Actions** tab for workflow results after pushing changes.
 
-## Before the offline module is safe
+## Offline registration
 
-The backend's `POST /registrations` needs an optional `clientId` (UUID) that is unique, so a retry after a dropped
-connection cannot register the same person twice. Until that exists, the app shows a conflict as "check the portal"
-and does not send it again. See the analysis, section 3.
+The main Android flow saves each registration to its Room outbox first, then WorkManager sends it when a connection
+is available. The shared flow saves to a platform preference-backed outbox and syncs when the shared screen is open.
+Reference data is cached after it has loaded successfully, so connect once before relying on either flow offline.
+The shared wizard supports multiple sites and caches village choices as they are browsed.
+
+The backend does not yet provide an idempotency key for `POST /registrations`. If a send is interrupted and the
+server may already have accepted it, the app marks it for a portal check instead of blindly resending it.
 
 ## Running it
 
@@ -38,8 +45,37 @@ and does not send it again. See the analysis, section 3.
 3. Open this folder in Android Studio and let Gradle sync.
 4. Run on an emulator. The debug build calls `http://10.0.2.2:4001/api/v1/`, which is the PC's localhost from inside
    the emulator. For a physical phone, change `API_BASE_URL` in `app/build.gradle.kts` to the PC's LAN address.
-5. Tests: `./gradlew test`. This folder has no Gradle wrapper yet. Android Studio offers to create it on sync, or run
-   `gradle wrapper` once Gradle is installed.
+5. Run unit tests with `.\gradlew.bat testDebugUnitTest` on Windows or `./gradlew testDebugUnitTest` on macOS/Linux.
+6. To build the iOS app, use a Mac with Xcode, install XcodeGen, run `xcodegen generate --spec iosApp/project.yml`,
+   then build the generated project in Xcode.
+
+### Backend port and logs
+
+The app calls port **4001**. The backend's own default is 4000, so the backend's `.env` must contain `PORT=4001`.
+Run the backend in its own terminal, so its log is visible. For the emulator, the debug build reaches it at
+`http://10.0.2.2:4001/api/v1/`.
+
+For local testing without email, blank the SMTP settings and enable dev codes. The backend then writes sign-in codes to
+its log. Never do this against the real database.
+
+```powershell
+$env:SMTP_HOST=""; $env:SMTP_USERNAME=""; $env:SMTP_USER=""; $env:SMTP_PASSWORD=""; $env:SMTP_PASS=""
+$env:MWOROZI_CODES_DEV_LOG="true"
+.\mvnw.cmd spring-boot:run
+```
+
+### Emulator
+
+Cold-boot the emulator headless if the first start hangs: `emulator -avd mworozi_api35 -no-window -no-snapshot`.
+If the launcher shows "isn't responding", wait or force-stop it and reopen the app.
+
+### iPhone (Kotlin Multiplatform, iOS target)
+
+The iOS app reads its API address from `MWOROZI_API_BASE_URL` in `iosApp/project.yml`. While testing, use the PC's
+LAN address (`http://<PC-LAN-IP>:4001/api/v1/`). The iPhone must be on the same Wi-Fi, and Windows Firewall must allow
+inbound TCP 4001 on the Private network. Build the iOS app only on a Mac with Xcode (or from the macOS CI job).
+
+To check that the phone can reach the backend, scan a QR code for `http://<PC-LAN-IP>:4001/docs` with the iPhone camera.
 
 ## Layout
 
@@ -52,6 +88,8 @@ app/src/main/java/rw/mworozi/mobile/
   db/                      Room outbox (PendingRegistration) and its DAO
   data/                    repositories: registrations, reference data, location
   sync/                    WorkManager sync worker and scheduler
-  domain/RegistrationRules.kt   validation shared by the forms
+  domain/RegistrationRules.kt   Android translation wrapper around shared validation
   ui/                      Compose screens and the registration view model
+shared/src/commonMain/     Kotlin Multiplatform API, offline queues and Compose screens
+iosApp/                    SwiftUI host and XcodeGen project specification
 ```
