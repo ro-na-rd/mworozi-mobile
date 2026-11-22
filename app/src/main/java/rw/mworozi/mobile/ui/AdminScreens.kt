@@ -110,15 +110,6 @@ fun AdminListScreen(
             )
         }
 
-        if (state.fromCache) {
-            item {
-                Text(
-                    t("Showing the list saved on this phone. Connect to refresh it."),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-            }
-        }
         state.message?.let { message ->
             item { Text(message, style = MaterialTheme.typography.bodyMedium) }
         }
@@ -209,15 +200,6 @@ fun AdminMemberScreen(viewModel: AdminMemberViewModel, onBack: () -> Unit) {
                 }
                 val (statusText, tone) = memberStatus(detail.status)
                 StatusChip(statusText, tone)
-            }
-        }
-        if (state.fromCache) {
-            item {
-                Text(
-                    t("Showing the copy saved on this phone. Connect to refresh it."),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.primary,
-                )
             }
         }
 
