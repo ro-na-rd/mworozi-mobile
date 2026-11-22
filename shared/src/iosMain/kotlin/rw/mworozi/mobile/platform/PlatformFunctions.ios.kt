@@ -1,3 +1,5 @@
+@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
+
 package rw.mworozi.mobile.platform
 
 import kotlinx.cinterop.alloc
