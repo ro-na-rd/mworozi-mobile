@@ -18,7 +18,8 @@ android {
         versionName = "0.1.0"
 
         // The emulator reaches the PC's localhost through 10.0.2.2. For a physical phone, use the PC's LAN address.
-        buildConfigField("String", "API_BASE_URL", "\"http://10.0.2.2:4001/api/v1/\"")
+        // Emulator default. For a phone on the same Wi-Fi, build with -PapiBaseUrl=http://<PC-LAN-IP>:4001/api/v1/
+        buildConfigField("String", "API_BASE_URL", "\"${providers.gradleProperty("apiBaseUrl").getOrElse("http://10.0.2.2:4001/api/v1/")}\"")
     }
 
     buildTypes {
