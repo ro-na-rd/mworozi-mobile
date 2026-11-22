@@ -20,7 +20,11 @@ class AuthRepository(
     private val api: MworoziApi,
     private val json: Json,
     private val session: SessionStore,
+    private val vault: CredentialVault,
 ) {
+
+    /** The details of a sign-in waiting for its second step; saved once the code is accepted. */
+    private var pendingCredentials: Pair<String, String>? = null
 
     sealed interface SignInResult {
         /** The session cookie is now stored; farm screens can load. */
@@ -32,8 +36,11 @@ class AuthRepository(
         data class Failed(val message: String) : SignInResult
     }
 
-    /** True when a session cookie is stored. The server may still have expired it; then a farm call returns 401. */
-    val isSignedIn: Boolean get() = session.cookieValue() != null
+    /**
+     * True when this phone has an account: a session cookie, or the saved details it can sign in with offline.
+     * The server session is renewed from the saved details whenever it has ended.
+     */
+    val isSignedIn: Boolean get() = session.cookieValue() != null || vault.hasCredentials()
 
     /** The administrator role saved for this phone's session, or null for a farmer (or nobody signed in). */
     val adminRole: String? get() = session.adminRole()
@@ -61,6 +68,8 @@ class AuthRepository(
         response.body()?.close()
         when {
             response.isSuccessful -> {
+                // The saved password is the new one, so offline sign-in and session renewal keep working.
+                vault.identifier()?.let { vault.save(it, new) }
                 refreshRole()
                 ChangePasswordResult.Changed
             }
@@ -105,6 +114,10 @@ class AuthRepository(
 
     enum class RoleRefresh { UPDATED, OFFLINE, SIGNED_OUT }
 
+    /**
+     * Signs in with the server when there is a connection. Without one, the details are checked against the saved
+     * ones, so the app opens offline. The first sign-in on a phone needs a connection: the server has to check it.
+     */
     suspend fun signIn(identifier: String, password: String): SignInResult = try {
         val response = api.signIn(SignInDto(identifier.trim(), password))
         when {
@@ -114,10 +127,12 @@ class AuthRepository(
                 if (two.token.isBlank()) {
                     SignInResult.Failed("The server asked for a second step but did not say how. Try again.")
                 } else {
+                    pendingCredentials = identifier.trim() to password
                     SignInResult.NeedsCode(two.token, two.method)
                 }
             }
             response.isSuccessful -> {
+                vault.save(identifier.trim(), password)
                 refreshRole()
                 SignInResult.SignedIn
             }
@@ -126,13 +141,23 @@ class AuthRepository(
             else -> SignInResult.Failed("The server is not available. Try again later.")
         }
     } catch (e: IOException) {
-        SignInResult.Failed("No connection. Sign in when the phone is online.")
+        offlineSignIn(identifier, password)
     } catch (e: SerializationException) {
         SignInResult.Failed("The server sent an answer the app does not understand.")
     }
 
+    /** No connection: the typed details must be the ones saved on this phone. */
+    private fun offlineSignIn(identifier: String, password: String): SignInResult =
+        if (vault.matches(identifier, password)) {
+            SignInResult.SignedIn
+        } else {
+            SignInResult.Failed("Sign in once while online. After that, this phone signs you in without a connection.")
+        }
+
     suspend fun verify(token: String, code: String): SignInResult = try {
         api.verifySignIn(VerifySignInDto(token = token, code = code.trim()))
+        pendingCredentials?.let { (identifier, password) -> vault.save(identifier, password) }
+        pendingCredentials = null
         refreshRole()
         SignInResult.SignedIn
     } catch (e: HttpException) {
@@ -159,6 +184,13 @@ class AuthRepository(
         null
     }
 
-    /** Forgets the session on this phone. The server keeps its own record until it expires. */
-    fun signOut() = session.save(null)
+    /**
+     * Forgets the account on this phone: the session, the role and the saved details. The server keeps its own
+     * record of the session until it expires.
+     */
+    fun signOut() {
+        session.save(null)
+        vault.clear()
+        pendingCredentials = null
+    }
 }

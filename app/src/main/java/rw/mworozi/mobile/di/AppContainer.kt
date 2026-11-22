@@ -9,6 +9,9 @@ import retrofit2.Retrofit
 import rw.mworozi.mobile.BuildConfig
 import rw.mworozi.mobile.data.AdminRepository
 import rw.mworozi.mobile.data.AuthRepository
+import rw.mworozi.mobile.data.CredentialVault
+import rw.mworozi.mobile.net.SessionAuthenticator
+import rw.mworozi.mobile.net.SessionRenewer
 import rw.mworozi.mobile.data.DraftRepository
 import rw.mworozi.mobile.data.FarmRepository
 import rw.mworozi.mobile.data.LocationRepository
@@ -37,8 +40,14 @@ class AppContainer(context: Context) {
         encodeDefaults = true
     }
 
+    private val vault = CredentialVault(appContext)
+
+    private val renewer = SessionRenewer(BuildConfig.API_BASE_URL, session, vault, json)
+
     private val httpClient: OkHttpClient = OkHttpClient.Builder()
         .addInterceptor(SessionInterceptor(session))
+        // A 401 (the server session ended) renews the session with the saved details and retries once.
+        .authenticator(SessionAuthenticator(renewer, session))
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .build()
@@ -55,7 +64,7 @@ class AppContainer(context: Context) {
     val reference = ReferenceRepository(api, json, appContext)
     val locations = LocationRepository(api, appContext)
     val registrations = RegistrationRepository(database.pendingRegistrations(), api, locations, json, appContext)
-    val auth = AuthRepository(api, json, session)
+    val auth = AuthRepository(api, json, session, vault)
     val farms = FarmRepository(api, database.pendingRecords(), database.cache(), json, appContext, database.pendingBatches())
     val drafts = DraftRepository(api, json)
     val admin = AdminRepository(api, database.pendingDecisions(), database.cache(), json, appContext)
