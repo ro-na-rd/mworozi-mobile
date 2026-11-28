@@ -2,6 +2,7 @@ package rw.mworozi.mobile
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -37,6 +38,8 @@ import rw.mworozi.mobile.ui.FarmViewModel
 import rw.mworozi.mobile.ui.FarmsScreen
 import rw.mworozi.mobile.ui.FarmsViewModel
 import rw.mworozi.mobile.ui.HomeScreen
+import rw.mworozi.mobile.ui.LaunchSplashScreen
+import rw.mworozi.mobile.ui.OnboardingScreen
 import rw.mworozi.mobile.ui.RegistrationScreen
 import rw.mworozi.mobile.ui.RegistrationViewModel
 import rw.mworozi.mobile.ui.SignInScreen
@@ -47,6 +50,8 @@ import rw.mworozi.mobile.ui.theme.MworoziTheme
 class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // The system splash (white, with the coat of arms) until the first Compose frame.
+        installSplashScreen()
         super.onCreate(savedInstanceState)
         val container = (application as MworoziApp).container
         setContent {
@@ -66,7 +71,25 @@ private fun AppNavigation(container: AppContainer) {
     // Anything saved while offline is sent when the app opens with a connection.
     LaunchedEffect(Unit) { SyncScheduler.enqueue(context) }
 
-    NavHost(navController = navController, startDestination = "home") {
+    NavHost(navController = navController, startDestination = "splash") {
+        composable("splash") {
+            LaunchSplashScreen(
+                destination = { launchDestination(container) },
+                onNext = { route ->
+                    // Home stays at the bottom of the back stack, as before, so every "back to home" still works.
+                    navController.navigate("home") { popUpTo("splash") { inclusive = true } }
+                    if (route != "home") navController.navigate(route)
+                },
+            )
+        }
+        composable("onboarding") {
+            OnboardingScreen(
+                onDone = {
+                    container.onboarding.markSeen()
+                    navController.navigate("signin") { popUpTo("onboarding") { inclusive = true } }
+                },
+            )
+        }
         composable("home") {
             val items by container.registrations.observe().collectAsStateWithLifecycle(initialValue = emptyList())
             HomeScreen(
@@ -123,6 +146,7 @@ private fun AppNavigation(container: AppContainer) {
                     navController.navigate(next) { popUpTo("signin") { inclusive = true } }
                 },
                 onBack = { navController.popBackStack() },
+                onRegister = { navController.navigate("register") { popUpTo("signin") { inclusive = true } } },
             )
         }
         composable("farms") {
@@ -135,7 +159,7 @@ private fun AppNavigation(container: AppContainer) {
                 viewModel = viewModel,
                 onOpenFarm = { id -> navController.navigate("farm/$id") },
                 onSignOut = {
-                    container.auth.signOut()
+                    container.signOutAndForget()
                     navController.popBackStack("home", inclusive = false)
                 },
                 onBack = { navController.popBackStack("home", inclusive = false) },
@@ -164,7 +188,7 @@ private fun AppNavigation(container: AppContainer) {
                 onOpenMember = { reference -> navController.navigate("admin/$reference") },
                 onNeedsSignIn = { navController.navigate("signin") { popUpTo("home") } },
                 onSignOut = {
-                    container.auth.signOut()
+                    container.signOutAndForget()
                     navController.popBackStack("home", inclusive = false)
                 },
             )
@@ -211,6 +235,18 @@ private fun AppNavigation(container: AppContainer) {
             FarmScreen(viewModel = viewModel, onBack = { navController.popBackStack() })
         }
     }
+}
+
+/**
+ * Where the app opens, from saved state only: the welcome walkthrough once, then sign-in when nobody is signed in.
+ * A signed-in person goes to their dashboard: administrators to the admin screens, everyone else to home.
+ */
+private fun launchDestination(container: AppContainer): String = when {
+    !container.onboarding.hasSeenOnboarding -> "onboarding"
+    !container.auth.isSignedIn -> "signin"
+    container.auth.mustChangePassword -> "change-password"
+    container.auth.isAdmin -> "admin"
+    else -> "home"
 }
 
 private fun goToSignIn(navController: NavController) {

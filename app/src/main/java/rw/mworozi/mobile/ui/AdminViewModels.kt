@@ -40,6 +40,8 @@ data class AdminListState(
     val needsSignIn: Boolean = false,
     /** False for a farmer's account, or when the role is not known yet and the phone is offline. */
     val isAdmin: Boolean = true,
+    /** SYSTEM_ADMIN, NATIONAL_ADMIN or ASSOCIATION_ADMIN: only an association adds members by hand. */
+    val adminRole: String? = null,
     val adminName: String? = null,
     val scope: String? = null,
 ) {
@@ -61,6 +63,44 @@ class AdminListViewModel(private val container: AppContainer, initialFilter: Str
         refresh()
     }
 
+    /**
+     * Adds one member by hand. [onResult] gets the message to show: the activation link when the member was added,
+     * or the reasons the server gave.
+     */
+    fun addMember(form: rw.mworozi.mobile.net.AddMemberDto, consent: Boolean, onResult: (String) -> Unit) {
+        viewModelScope.launch {
+            val outcome: Pair<String, Boolean> = try {
+                val response = container.admin.addMember(form, consent)
+                val result = response.body()
+                if (response.isSuccessful && result != null && result.added > 0) {
+                    val link = result.activations.firstOrNull()?.link.orEmpty()
+                    (t("Member added.") + if (link.isNotBlank()) " ${t("Activation link")}: $link" else "") to true
+                } else {
+                    (memberProblems(response.errorBody()?.string()) ?: t("The member was not added. Check the fields and try again.")) to false
+                }
+            } catch (e: java.io.IOException) {
+                t("No connection. Add the member when the phone is online.") to false
+            }
+            onResult(outcome.first)
+            if (outcome.second) refresh()
+        }
+    }
+
+    /** All the messages of an API error, one per line, without the field names. */
+    private fun memberProblems(body: String?): String? = try {
+        val messages = kotlinx.serialization.json.Json.parseToJsonElement(body.orEmpty()).let { root ->
+            (root as? kotlinx.serialization.json.JsonObject)?.get("message")
+        }
+        val lines = when (messages) {
+            is kotlinx.serialization.json.JsonArray -> messages.map { it.toString().trim('"').substringAfter(": ", it.toString().trim('"')) }
+            is kotlinx.serialization.json.JsonPrimitive -> listOf(messages.content.substringAfter(": ", messages.content))
+            else -> emptyList()
+        }
+        lines.filter { it.isNotBlank() }.joinToString("\n").ifBlank { null }
+    } catch (e: Exception) {
+        null
+    }
+
     /** Checks the role (when online), then loads the list: from the server, or from the copy saved on this phone. */
     fun refresh() {
         viewModelScope.launch {
@@ -76,6 +116,7 @@ class AdminListViewModel(private val container: AppContainer, initialFilter: Str
             _state.update {
                 it.copy(
                     isAdmin = container.auth.isAdmin,
+                    adminRole = container.auth.adminRole,
                     adminName = container.auth.adminName,
                     scope = container.auth.adminScope,
                 )
@@ -97,7 +138,7 @@ class AdminListViewModel(private val container: AppContainer, initialFilter: Str
 
     fun setQuery(query: String) = _state.update { it.copy(query = query) }
 
-    fun signOut() = container.auth.signOut()
+    fun signOut() = container.signOutAndForget()
 
     private suspend fun loadList() {
         val filter = _state.value.filter
@@ -144,6 +185,29 @@ class AdminMemberViewModel(private val container: AppContainer, private val refe
 
     private val _state = MutableStateFlow(AdminMemberState())
     val state: StateFlow<AdminMemberState> = _state.asStateFlow()
+
+    /**
+     * Shows the full national ID after the administrator's own password. [onResult] gets the ID, or the message
+     * to show when it was not shown.
+     */
+    fun revealNationalId(password: String, onResult: (nationalId: String?, problem: String?) -> Unit) {
+        viewModelScope.launch {
+            val outcome: Pair<String?, String?> = try {
+                val response = container.admin.revealNationalId(reference, password)
+                val id = response.body()?.nationalId
+                if (response.isSuccessful && !id.isNullOrBlank()) {
+                    id to null
+                } else if (response.code() == 400) {
+                    null to t("That password is not correct.")
+                } else {
+                    null to t("The national ID could not be shown. Try again.")
+                }
+            } catch (e: java.io.IOException) {
+                null to t("No connection. Show the national ID when the phone is online.")
+            }
+            onResult(outcome.first, outcome.second)
+        }
+    }
 
     init {
         viewModelScope.launch {

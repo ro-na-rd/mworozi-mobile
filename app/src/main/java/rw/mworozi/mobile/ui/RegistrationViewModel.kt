@@ -1,5 +1,7 @@
 package rw.mworozi.mobile.ui
 import rw.mworozi.mobile.i18n.t
+import rw.mworozi.mobile.i18n.tf
+import rw.mworozi.mobile.data.distanceKm
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -10,8 +12,14 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import java.io.IOException
 import retrofit2.HttpException
 import rw.mworozi.mobile.data.RestoredDraft
 import rw.mworozi.mobile.di.AppContainer
@@ -19,6 +27,8 @@ import rw.mworozi.mobile.domain.RegistrationRules
 import rw.mworozi.mobile.net.AdminAreaDto
 import rw.mworozi.mobile.net.CategoryDto
 import rw.mworozi.mobile.net.DataManagerDto
+import rw.mworozi.mobile.net.MemberCheckConfirmDto
+import rw.mworozi.mobile.net.MemberCheckDto
 import rw.mworozi.mobile.net.MembershipDto
 import rw.mworozi.mobile.net.PersonDto
 import rw.mworozi.mobile.net.QuestionDto
@@ -94,8 +104,98 @@ class RegistrationViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     fun updateMembership(change: (MembershipForm) -> MembershipForm) {
-        _state.update { it.copy(membership = change(it.membership)) }
+        _state.update { current ->
+            val next = change(current.membership)
+            // A changed number needs a new check: the old token is for the old number.
+            val sameNumber = next.memberId.trim().uppercase() == current.memberCheck.number
+            current.copy(membership = next, memberCheck = if (sameNumber) current.memberCheck else MemberCheckState())
+        }
         if (_state.value.membership.isMember == true && _state.value.associations.isEmpty()) loadAssociations()
+    }
+
+    // ---- The member check on the About step: find the member, enter the code they were emailed, keep the token ----
+
+    /** Finds the member by their membership number at the association, and emails them a code. */
+    fun findMember() {
+        val m = _state.value.membership
+        val number = m.memberId.trim().uppercase()
+        if (m.associationCode.isBlank() || number.isBlank()) {
+            _state.update { it.copy(memberCheck = it.memberCheck.copy(message = t("Choose your association and enter your member number first."))) }
+            return
+        }
+        _state.update { it.copy(memberCheck = MemberCheckState(number = number, busy = true)) }
+        viewModelScope.launch {
+            val message = try {
+                val response = container.api.memberCheck(MemberCheckDto(m.associationCode.trim(), number))
+                if (response.isSuccessful) {
+                    val sent = response.body()
+                    _state.update {
+                        it.copy(
+                            memberCheck = MemberCheckState(
+                                number = number,
+                                name = sent?.maskedName,
+                                sentTo = sent?.maskedEmail,
+                                message = t("A code was emailed to the member. Enter it below."),
+                            ),
+                        )
+                    }
+                    return@launch
+                }
+                serverMessage(response.errorBody()?.string()) ?: t("The member could not be checked. Try again.")
+            } catch (e: IOException) {
+                t("No connection. Check the member number when the phone is online.")
+            }
+            _state.update { it.copy(memberCheck = MemberCheckState(number = number, message = message)) }
+        }
+    }
+
+    fun onMemberCode(value: String) = _state.update { it.copy(memberCheck = it.memberCheck.copy(code = value.filter { c -> c.isDigit() }.take(6))) }
+
+    /** Checks the code from the member's email. When it is right, the check keeps the token for the registration. */
+    fun confirmMember() {
+        val current = _state.value
+        val mc = current.memberCheck
+        if (mc.code.length != 6) {
+            _state.update { it.copy(memberCheck = mc.copy(message = t("Enter the 6-digit code from the email."))) }
+            return
+        }
+        _state.update { it.copy(memberCheck = mc.copy(busy = true, message = null)) }
+        viewModelScope.launch {
+            val message = try {
+                val response = container.api.memberCheckConfirm(
+                    MemberCheckConfirmDto(current.membership.associationCode.trim(), mc.number, mc.code),
+                )
+                val token = response.body()?.token
+                if (response.isSuccessful && token != null) {
+                    _state.update {
+                        it.copy(memberCheck = it.memberCheck.copy(token = token, busy = false, code = "", message = t("Member verified.")))
+                    }
+                    return@launch
+                }
+                serverMessage(response.errorBody()?.string())
+                    ?: t("That code is not correct, or it has expired. Ask for a new one.")
+            } catch (e: IOException) {
+                t("No connection. Verify the member when the phone is online.")
+            }
+            _state.update { it.copy(memberCheck = it.memberCheck.copy(busy = false, message = message)) }
+        }
+    }
+
+    /** The member number is checked, and the token belongs to it. */
+    private fun memberVerified(state: RegistrationUiState): Boolean =
+        state.memberCheck.token != null && state.memberCheck.number == state.membership.memberId.trim().uppercase()
+
+    /** The first message of an API error, without the field name: "memberId: No member…" becomes "No member…". */
+    private fun serverMessage(body: String?): String? = try {
+        val messages = Json.parseToJsonElement(body.orEmpty()).jsonObject["message"]
+        val first = when (messages) {
+            is JsonArray -> messages.firstOrNull()?.jsonPrimitive?.content
+            is JsonPrimitive -> messages.content
+            else -> null
+        }
+        first?.substringAfter(": ", first)?.takeIf { it.isNotBlank() }
+    } catch (e: Exception) {
+        null
     }
 
     private fun loadAssociations() {
@@ -138,17 +238,46 @@ class RegistrationViewModel(private val container: AppContainer) : ViewModel() {
 
     /** Records the GPS point of a site and, when online, finds its village. */
     fun setSiteLocation(index: Int, latitude: Double, longitude: Double) {
-        updateSite(index) { it.copy(latitude = latitude, longitude = longitude, village = null, villageIsExact = false) }
+        updateSite(index) { it.copy(latitude = latitude, longitude = longitude) }
         viewModelScope.launch {
             try {
                 val match = container.locations.villageAt(latitude, longitude)
-                updateSite(index) { it.copy(village = match?.village, villageIsExact = match?.exact ?: false) }
+                val site = _state.value.sites.getOrNull(index) ?: return@launch
+                val chosen = site.areas["VILLAGE"]
+                if (chosen == null) {
+                    // No village chosen yet: the point's own levels fill the selects.
+                    updateSite(index) {
+                        if (match == null) {
+                            it.copy(village = null, villageIsExact = false)
+                        } else {
+                            val areas = match.path.filter { it.level != null }.associateBy { it.level!! }
+                            it.copy(village = match.village, villageIsExact = match.exact, areas = areas, district = areas["DISTRICT"])
+                        }
+                    }
+                } else {
+                    // A village was chosen: it stays, and the pin is checked against it.
+                    updateSite(index) { it.copy(village = chosen, villageIsExact = match != null && match.exact && match.village.id == chosen.id) }
+                }
+                val outline = chosen?.let { container.locations.outline(it.id) }
+                if (chosen != null) setOutline(index, outline)
+
+                val centre = site.areas["DISTRICT"]?.centre
+                val far = if (chosen != null && outline == null && centre != null) {
+                    distanceKm(latitude, longitude, centre.lat, centre.lng)
+                } else {
+                    null
+                }
+                val districtName = site.areas["DISTRICT"]?.name.orEmpty()
                 _state.update {
                     it.copy(
                         locateMessage = when {
                             match == null -> t("No village was found at this point. Move closer to the farm and try again.")
-                            !match.exact -> "The nearest village is ${match.village.name}. Check that it is right."
-                            else -> "Village: ${match.village.name}"
+                            // Outlines are guidance only: the village the farmer chose is the one registered,
+                            // even when the pin falls outside its drawn outline.
+                            far != null && far > 22 -> tf("This point is about %1\$d km from the centre of %2\$s District. Check that the pin is on the farm.", far.toInt(), districtName)
+                            chosen != null -> tf("Village: %1\$s", chosen.name)
+                            !match.exact -> tf("The nearest village is %1\$s. Check that it is right.", match.village.name)
+                            else -> tf("Village: %1\$s", match.village.name)
                         },
                     )
                 }
@@ -157,6 +286,22 @@ class RegistrationViewModel(private val container: AppContainer) : ViewModel() {
                 _state.update { it.copy(locateMessage = t("Location saved. The village will be found when the phone is online.")) }
             }
         }
+    }
+
+    private fun setOutline(index: Int, outline: List<List<Pair<Double, Double>>>?) {
+        _state.update { state ->
+            val next = state.outlines.toMutableMap()
+            if (outline == null) next.remove(index) else next[index] = outline
+            state.copy(outlines = next)
+        }
+    }
+
+    fun openMap(site: Int) {
+        _state.update { it.copy(mapSite = site) }
+    }
+
+    fun closeMap() {
+        _state.update { it.copy(mapSite = null) }
     }
 
     fun reportLocationUnavailable() {
@@ -330,55 +475,78 @@ class RegistrationViewModel(private val container: AppContainer) : ViewModel() {
         _state.update { state -> state.copy(helpers = state.helpers.mapIndexed { i, h -> if (i == index) change(h) else h }) }
     }
 
-    // ---- Village browser (alternative to the GPS point) ----
+    // ---- Village selects: province → district → sector → cell → village ----
 
-    /** Opens the browser for a site, starting with the provinces. */
-    fun openVillageBrowser(site: Int) {
-        _state.update { it.copy(browser = VillageBrowser(site = site, loading = true)) }
+    /** Opens the select for one level of a site. The list is the children of the level above. */
+    fun openSelect(site: Int, level: String) {
+        val index = LEVEL_ORDER.indexOf(level)
+        val parent = LEVEL_ORDER.getOrNull(index - 1)
+        val parentArea = parent?.let { _state.value.sites.getOrNull(site)?.areas?.get(it) }
+        if (parent != null && parentArea == null) return
+        val key = "$site/$level"
+        _state.update { it.copy(openSelect = LevelSelect(site, level), loadingSelect = true) }
         viewModelScope.launch {
             try {
-                val provinces = container.locations.provinces()
-                _state.update { it.copy(browser = VillageBrowser(site = site, options = provinces)) }
+                val options = if (parentArea == null) container.locations.provinces() else container.locations.children(parentArea)
+                _state.update { it.copy(levelOptions = it.levelOptions + (key to options), loadingSelect = false) }
             } catch (e: Exception) {
-                _state.update { it.copy(browser = null, problems = listOf(t("Could not load the areas. Connect to the internet and try again."))) }
+                _state.update {
+                    it.copy(
+                        openSelect = null,
+                        loadingSelect = false,
+                        problems = listOf(t("Could not load the areas. Connect to the internet and try again.")),
+                    )
+                }
             }
         }
     }
 
-    fun closeVillageBrowser() {
-        _state.update { it.copy(browser = null) }
+    fun closeSelect() {
+        _state.update { it.copy(openSelect = null) }
     }
 
-    /** Going back one level in the browser. */
-    fun browserBack() {
-        val browser = _state.value.browser ?: return
-        if (browser.path.isEmpty()) return closeVillageBrowser()
-        val parentPath = browser.path.dropLast(1)
-        openChild(browser.site, parentPath)
-    }
-
-    /** Picks an area. Districts, sectors and cells open their children; a village is set on the site. */
-    fun chooseArea(area: AdminAreaDto) {
-        val browser = _state.value.browser ?: return
-        if (area.level == "VILLAGE") {
-            updateSite(browser.site) { it.copy(village = area, villageIsExact = false) }
-            _state.update {
-                it.copy(browser = null, locateMessage = "Village: ${area.name}", problems = emptyList())
-            }
+    /**
+     * Chooses an area for one level. Changing a level clears the levels below it: a new province or district also
+     * clears the pin; a new sector, cell or village keeps it.
+     */
+    fun pickArea(site: Int, level: String, area: AdminAreaDto) {
+        val current = _state.value.sites.getOrNull(site) ?: return
+        val index = LEVEL_ORDER.indexOf(level)
+        val changed = current.areas[level]?.id != area.id
+        if (!changed) {
+            closeSelect()
             return
         }
-        openChild(browser.site, browser.path + area)
-    }
-
-    private fun openChild(site: Int, path: List<AdminAreaDto>) {
-        val parent = path.lastOrNull()
-        _state.update { it.copy(browser = VillageBrowser(site = site, path = path, loading = true)) }
-        viewModelScope.launch {
-            try {
-                val options = if (parent == null) container.locations.provinces() else container.locations.children(parent)
-                _state.update { it.copy(browser = VillageBrowser(site = site, path = path, options = options)) }
-            } catch (e: Exception) {
-                _state.update { it.copy(browser = null, problems = listOf(t("Could not load the areas. Connect to the internet and try again."))) }
+        val clearsPin = current.areas[level] != null && (level == "PROVINCE" || level == "DISTRICT")
+        updateSite(site) { s ->
+            val areas = s.areas.filterKeys { LEVEL_ORDER.indexOf(it) < index } + (level to area)
+            s.copy(
+                areas = areas,
+                district = areas["DISTRICT"],
+                village = areas["VILLAGE"],
+                villageIsExact = false,
+                latitude = if (clearsPin) null else s.latitude,
+                longitude = if (clearsPin) null else s.longitude,
+            )
+        }
+        _state.update {
+            it.copy(
+                openSelect = null,
+                locateMessage = if (level == "VILLAGE") tf("Village: %1\$s", area.name) else it.locateMessage,
+                problems = emptyList(),
+            )
+        }
+        if (level == "VILLAGE") {
+            val pinned = _state.value.sites.getOrNull(site)
+            val lat = pinned?.latitude
+            val lng = pinned?.longitude
+            if (lat != null && lng != null) {
+                setSiteLocation(site, lat, lng)
+            } else {
+                viewModelScope.launch {
+                    setOutline(site, container.locations.outline(area.id))
+                    openMap(site)
+                }
             }
         }
     }
@@ -390,6 +558,7 @@ class RegistrationViewModel(private val container: AppContainer) : ViewModel() {
         return QueuedRegistration(
             category = category.code,
             role = role.code,
+            language = rw.mworozi.mobile.i18n.Strings.language,
             person = PersonDto(
                 lastName = p.lastName.trim(),
                 firstName = p.firstName.trim(),
@@ -408,6 +577,7 @@ class RegistrationViewModel(private val container: AppContainer) : ViewModel() {
                 associationMemberId = m.memberId.trim().ifBlank { null },
                 rdbRegistered = m.rdbRegistered == true,
                 tin = if (m.rdbRegistered == true) m.tin.filter { it.isDigit() } else null,
+                memberCheckToken = if (memberVerified(state)) state.memberCheck.token else null,
             ),
             sites = state.sites.map { site ->
                 // Only the answers to questions that are asked are sent.
@@ -416,7 +586,8 @@ class RegistrationViewModel(private val container: AppContainer) : ViewModel() {
                 }
                 QueuedSite(
                     name = site.name.trim(),
-                    villageId = site.village?.id,
+                    // The same village the form checked (the level select, or the one the GPS point gave).
+                    villageId = (site.areas["VILLAGE"] ?: site.village)?.id,
                     upi = site.upi.trim().ifBlank { null },
                     latitude = site.latitude ?: 0.0,
                     longitude = site.longitude ?: 0.0,
@@ -454,6 +625,12 @@ class RegistrationViewModel(private val container: AppContainer) : ViewModel() {
                 RegistrationRules.phoneProblem(p.phone)?.let { add(it) }
                 RegistrationRules.emailProblem(p.email)?.let { add(it) }
                 RegistrationRules.passwordProblem(p.password)?.let { add(it) }
+                // The password may not contain the person's name (as the design's rule states).
+                val name = listOf(p.firstName, p.lastName).map { it.trim().lowercase() }.filter { it.length >= 3 }
+                if (p.password.isNotEmpty() && name.any { p.password.lowercase().contains(it) }) {
+                    add(t("Your password must not contain your name."))
+                }
+                if (p.password != p.passwordAgain) add(t("The two passwords do not match."))
             }
             if (state.isFarmer) {
                 RegistrationRules.nationalIdProblem(p.nationalId)?.let { add(it) }
@@ -465,30 +642,55 @@ class RegistrationViewModel(private val container: AppContainer) : ViewModel() {
             val m = state.membership
             if (m.isMember == null) add(t("Say whether you are a member of an association."))
             if (m.isMember == true && m.associationCode.isBlank()) add(t("Choose your association."))
+            if (m.isMember == true && m.memberId.isNotBlank() && !memberVerified(state)) {
+                add(t("Check your member number: tap Find member, then enter the code from the email."))
+            }
             if (m.rdbRegistered == null) add(t("Say whether you are registered with RDB."))
             if (m.rdbRegistered == true && m.tin.filter { it.isDigit() }.length != 9) add(t("A TIN has 9 digits."))
         }
 
         Step.SITES -> buildList {
             state.sites.forEachIndexed { i, site ->
-                val label = if (state.sites.size > 1) "Site ${i + 1}: " else ""
-                if (site.name.isBlank()) add("${label}enter the name.")
-                if (site.latitude == null || site.longitude == null) add("${label}record its location with GPS.")
+                val label = if (state.sites.size > 1) tf("Site %1\$d: ", i + 1) else ""
+                if (site.name.isBlank()) add("${label}${t("Enter the name.")}")
+                if (!RegistrationRules.upiOk(site.upi)) add("${label}${t("A UPI looks like 4/03/02/05/1187.")}")
+                // Each missing level has its own message, so the farmer sees what to choose next.
+                val messages = mapOf(
+                    "PROVINCE" to t("Choose the province."),
+                    "DISTRICT" to t("Choose the district."),
+                    "SECTOR" to t("Choose the sector."),
+                    "CELL" to t("Choose the cell."),
+                    "VILLAGE" to t("Choose the village."),
+                )
+                LEVEL_ORDER.forEach { level -> if (site.areas[level] == null) add("$label${messages.getValue(level)}") }
+                if (site.latitude == null || site.longitude == null) {
+                    add(
+                        label + if (state.category?.code == "apiculture") t("Pin the apiary on the map.") else t("Pin the farm on the map."),
+                    )
+                }
                 addAll(RegistrationRules.answerProblems(state.questions, site.answers).map { "$label$it" })
+                // Apiaries: hives in use cannot be more than the modern hives on site.
+                if (state.category?.code == "apiculture") {
+                    val onSite = (site.answers["modernHives"] as? JsonPrimitive)?.content?.toIntOrNull()
+                    val inUse = (site.answers["now"] as? JsonPrimitive)?.content?.toIntOrNull()
+                    if (onSite != null && inUse != null && inUse > onSite) {
+                        add("${label}${tf("Cannot be more than the %1\$d modern beehives.", onSite)}")
+                    }
+                }
             }
         }
 
         Step.REVIEW -> buildList {
             state.helpers.forEachIndexed { i, h ->
-                val label = "Data manager ${i + 1}: "
-                if (h.name.isBlank()) add("${label}enter the name.")
+                val label = tf("Data manager %1\$d: ", i + 1)
+                if (h.name.isBlank()) add("${label}${t("Enter the name.")}")
                 RegistrationRules.phoneProblem(h.phone)?.let { add("$label$it") }
                 RegistrationRules.emailProblem(h.email)?.let { add("$label$it") }
-                if (h.email.isBlank()) add("${label}enter the email. The invitation to sign in is sent there.")
-                if (h.access.isBlank()) add("${label}choose what they can record.")
-                if (h.sites.any { it >= state.sites.size }) add("${label}choose sites that exist.")
+                if (h.email.isBlank()) add("${label}${t("Enter the email. The invitation to sign in is sent there.")}")
+                if (h.access.isBlank()) add("${label}${t("Choose what they can record.")}")
+                if (h.sites.any { it >= state.sites.size }) add("${label}${t("Choose sites that exist.")}")
             }
-            if (!state.declaration) add(t("Confirm that the information is correct to send the registration."))
+            if (!state.declaration) add(t("Confirm the declaration to submit."))
         }
     }
 

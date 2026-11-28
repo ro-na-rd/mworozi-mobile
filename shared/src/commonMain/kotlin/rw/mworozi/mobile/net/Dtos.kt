@@ -74,7 +74,12 @@ data class AdminAreaDto(
     val name: String = "",
     /** For example PROVINCE, DISTRICT, SECTOR, CELL, VILLAGE. */
     val level: String? = null,
+    /** The centre point of the area, from the API. */
+    val centre: LatLngDto? = null,
 )
+
+@Serializable
+data class LatLngDto(val lat: Double, val lng: Double)
 
 @Serializable
 data class LocateDto(
@@ -106,7 +111,24 @@ data class MembershipDto(
     val associationMemberId: String? = null,
     val rdbRegistered: Boolean,
     val tin: String? = null,
+    /** From the member check: the token that shows the membership number was verified. */
+    val memberCheckToken: String? = null,
 )
+
+/** Finds a member by their number and asks for a code to be emailed to them. */
+@Serializable
+data class MemberCheckDto(val association: String, val memberId: String)
+
+/** The member the code was sent to, with the name and address partly hidden. */
+@Serializable
+data class MemberCheckSentDto(val maskedName: String, val maskedEmail: String)
+
+@Serializable
+data class MemberCheckConfirmDto(val association: String, val memberId: String, val code: String)
+
+/** Verified: the token goes with the registration, for 30 minutes. */
+@Serializable
+data class MemberCheckTokenDto(val token: String, val expiresInMinutes: Int)
 
 @Serializable
 data class SiteDto(
@@ -141,6 +163,8 @@ data class CreateRegistrationDto(
     val sites: List<SiteDto>,
     val dataManagers: List<DataManagerDto>? = null,
     val declaration: Boolean,
+    /** en or rw: the language the person registered in. */
+    val language: String = "en",
 )
 
 /** Body of POST /me/registrations: another registration for a signed-in person. Personal details only if not on the account. */
@@ -179,6 +203,8 @@ data class QueuedRegistration(
     val declaration: Boolean,
     /** True for another registration by a signed-in person (POST /me/registrations). */
     val addToAccount: Boolean = false,
+    /** The language the person registered in: en or rw. */
+    val language: String = "en",
 )
 
 @Serializable

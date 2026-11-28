@@ -1,4 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="Theme.Mworozi" parent="android:Theme.Material.Light.NoActionBar" />
+
+    <!--
+      The system splash shown the moment the icon is tapped (Android 12+ and the compatibility library below it).
+      It is blank white, so the logo is shown once, by the app's own splash page.
+    -->
+    <style name="Theme.Mworozi.Starting" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">#FFFFFF</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/splash_blank</item>
+        <item name="postSplashScreenTheme">@style/Theme.Mworozi</item>
+    </style>
 </resources>

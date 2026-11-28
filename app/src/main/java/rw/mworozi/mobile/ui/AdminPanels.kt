@@ -204,6 +204,20 @@ private fun DashboardTab(container: AppContainer, onNeedsSignIn: () -> Unit) {
     LaunchedEffect(state.needsSignIn) {
         if (state.needsSignIn) onNeedsSignIn()
     }
+    // An association opened from the list below: its own dashboard replaces this one until Back.
+    var openedRole by rememberSaveable { mutableStateOf<String?>(null) }
+    openedRole?.let { roleId ->
+        AssociationOverviewScreen(
+            container = container,
+            scope = roleId,
+            onNeedsSignIn = onNeedsSignIn,
+            onBack = {
+                openedRole = null
+                viewModel.refresh()
+            },
+        )
+        return
+    }
     val d = state.value
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -253,6 +267,22 @@ private fun DashboardTab(container: AppContainer, onNeedsSignIn: () -> Unit) {
                 item { SectionTitle(t("Associations")) }
                 item { TileGrid(listOf(t("Active") to a.active, t("All") to a.total)) }
             }
+            item { AssociationRolesSection(container) { roleId -> openedRole = roleId } }
+            // The prototype's remaining sections. The server does not report these yet, so each says so, rather than showing a number.
+            item { SectionTitle(t("Security, last 24 hours")) }
+            d.security?.let { s ->
+                item { TileGrid(listOf(t("Sign-ins") to s.signIns, t("Failed sign-ins") to s.wrongPasswords)) }
+            }
+            if (d.security == null) item { NotConnected(t("Sign-ins are shown for the whole platform, to system administrators.")) }
+            item { NotConnected(t("Accounts locked after wrong codes are not counted yet.")) }
+            item { SectionTitle(t("Integrations (RESTful APIs)")) }
+            item { NotConnected(t("No external system is connected to the server yet.")) }
+            item { SectionTitle(t("Hosting, backup and disaster recovery")) }
+            item { NotConnected(t("Backup and restore status is not reported by the server yet.")) }
+            item { SectionTitle(t("Field devices and notifications")) }
+            item { NotConnected(t("Device sync, SMS and email counts are not reported yet. SMS is not connected.")) }
+            item { SectionTitle(t("Open incidents and defects by priority")) }
+            item { NotConnected(t("Incidents and defects are not recorded in the server yet.")) }
         }
         state.message?.let { message ->
             item { Text(message, style = MaterialTheme.typography.bodyMedium) }
@@ -263,6 +293,15 @@ private fun DashboardTab(container: AppContainer, onNeedsSignIn: () -> Unit) {
                 Text(if (state.loading) t("Loading…") else t("Refresh"))
             }
         }
+    }
+}
+
+/** A dashboard section whose figures the server does not report yet: it says so, instead of showing a number. */
+@Composable
+private fun NotConnected(text: String) {
+    SectionCard {
+        Text(t("Not connected yet"), style = MaterialTheme.typography.titleSmall)
+        Text(text, style = MaterialTheme.typography.bodySmall)
     }
 }
 

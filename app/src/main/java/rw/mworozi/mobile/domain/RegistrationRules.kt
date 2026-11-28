@@ -10,6 +10,11 @@ import rw.mworozi.mobile.net.QuestionDto
  */
 object RegistrationRules {
 
+    /** The land title number, e.g. 4/03/02/05/1187. Optional: an empty UPI is fine. */
+    private val UPI = Regex("""\d/\d{2}/\d{2}/\d{2}/\d+""")
+
+    fun upiOk(raw: String): Boolean = raw.isBlank() || UPI.matches(raw.trim())
+
     fun normalizePhone(raw: String): String? = RegistrationValidation.normalizePhone(raw)
 
     fun phoneProblem(raw: String): String? =

@@ -15,6 +15,10 @@ import rw.mworozi.mobile.db.PendingDecisionDao
 import rw.mworozi.mobile.db.SyncStatus
 import rw.mworozi.mobile.net.AdministratorDto
 import rw.mworozi.mobile.net.DashboardDto
+import rw.mworozi.mobile.net.AddMemberDto
+import rw.mworozi.mobile.net.RevealRequestDto
+import rw.mworozi.mobile.net.RevealedDto
+import rw.mworozi.mobile.net.ImportResultDto
 import rw.mworozi.mobile.net.InvitationDto
 import rw.mworozi.mobile.net.MemberRecordsDto
 import rw.mworozi.mobile.net.MemberDetailDto
@@ -59,8 +63,33 @@ class AdminRepository(
     suspend fun loadRecords(reference: String): Loaded<MemberRecordsDto> =
         load("admin:records:$reference", MemberRecordsDto.serializer()) { api.memberRecords(reference) }
 
+    /** The full national ID, after the administrator's password. Needs a connection. */
+    suspend fun revealNationalId(reference: String, password: String): retrofit2.Response<RevealedDto> =
+        api.revealNationalId(reference, RevealRequestDto(password))
+
+    /** Adds one member by hand. Needs a connection: the server checks the fields and creates the account. */
+    suspend fun addMember(form: AddMemberDto, consent: Boolean): retrofit2.Response<ImportResultDto> =
+        api.addMember(form, consent)
+
     suspend fun loadInvitations(): Loaded<List<InvitationDto>> =
         load("admin:invitations", ListSerializer(InvitationDto.serializer())) { api.invitations() }
+
+    /**
+     * An association's dashboard, kept on the phone per [scope]: a role chosen with switch-role, or "view:<code>" for
+     * a system administrator looking into [association], read-only.
+     */
+    suspend fun loadAssociationOverview(scope: String, association: String? = null): Loaded<rw.mworozi.mobile.net.AssociationOverviewDto> =
+        load("admin:overview:$scope", rw.mworozi.mobile.net.AssociationOverviewDto.serializer()) {
+            api.associationOverview(association = association)
+        }
+
+    /** One list of an association's operations (an overview tile's page), kept per scope and list. */
+    suspend fun loadSectorPage(scope: String, kind: String, association: String? = null): Loaded<rw.mworozi.mobile.net.SectorPageDto> =
+        load("admin:sector:$scope:$kind", rw.mworozi.mobile.net.SectorPageDto.serializer()) { api.sectorPage(kind, association) }
+
+    /** Every association on the platform, for system administrators. */
+    suspend fun loadAdminAssociations(): Loaded<List<rw.mworozi.mobile.net.AdminAssociationRowDto>> =
+        load("admin:associations", ListSerializer(rw.mworozi.mobile.net.AdminAssociationRowDto.serializer())) { api.adminAssociations() }
 
     suspend fun loadAdministrators(): Loaded<List<AdministratorDto>> =
         load("admin:administrators", ListSerializer(AdministratorDto.serializer())) { api.administrators() }

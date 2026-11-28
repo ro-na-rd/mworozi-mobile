@@ -131,7 +131,7 @@ private fun PendingBatchRow(item: PendingBatch, onRetry: (String) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text("${item.label} · ${batchStatus(item.status)}", style = MaterialTheme.typography.bodyMedium)
         item.lastError?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-        if (item.status == SyncStatus.FAILED) {
+        if (item.status == SyncStatus.FAILED || item.status == SyncStatus.NEEDS_CHECK) {
             OutlinedButton(onClick = { onRetry(item.id) }) { Text(t("Try again")) }
         }
     }
@@ -141,5 +141,6 @@ private fun batchStatus(status: String): String = when (status) {
     SyncStatus.PENDING -> t("Waiting to be sent")
     SyncStatus.SENDING -> t("Sending…")
     SyncStatus.FAILED -> t("Not sent")
+    SyncStatus.NEEDS_CHECK -> t("Check before sending again")
     else -> status
 }

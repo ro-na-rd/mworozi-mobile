@@ -138,11 +138,13 @@ class RegistrationRepository(
                 }
                 // The data was rejected. Sending it again will not help until it is fixed.
                 code in 400..499 -> {
+                    // The server says which fields are wrong (e.g. "person.phone: …"); show those, so the fix is clear.
+                    val reasons = serverReasons(e.response()?.errorBody()?.string())
                     dao.update(
                         item.copy(
                             status = SyncStatus.FAILED,
                             attempts = attempts,
-                            lastError = "The server rejected the registration (error $code). Check the details and try again.",
+                            lastError = reasons ?: "The server rejected the registration (error $code). Check the details and try again.",
                             updatedAt = System.currentTimeMillis(),
                         ),
                     )
@@ -156,6 +158,51 @@ class RegistrationRepository(
         }
     }
 
+    /**
+     * The server's reasons for a rejected registration, one per line, as the form would show them:
+     * "sites[0].villageId: …" becomes "Farm 1 · Village: …". Null when the answer has no readable reasons.
+     */
+    private fun serverReasons(body: String?): String? = try {
+        val messages = (Json.parseToJsonElement(body.orEmpty()) as? kotlinx.serialization.json.JsonObject)?.get("message")
+        val lines = when (messages) {
+            is kotlinx.serialization.json.JsonArray -> messages.map { it.toString().trim('"') }
+            is kotlinx.serialization.json.JsonPrimitive -> listOf(messages.content)
+            else -> emptyList()
+        }
+        lines.map { line ->
+            val field = line.substringBefore(": ", "")
+            val text = line.substringAfter(": ", line)
+            if (field.isBlank()) text else "${humanField(field)}: $text"
+        }.filter { it.isNotBlank() }.joinToString("\n").ifBlank { null }
+    } catch (e: Exception) {
+        null
+    }
+
+    /** "sites[0].villageId" → "Farm 1 · village"; "person.phone" → "Phone". Unknown fields keep their name. */
+    private fun humanField(field: String): String {
+        val site = Regex("sites\\[(\\d+)\\]\\.(.+)").find(field)
+        if (site != null) return "Farm ${site.groupValues[1].toInt() + 1} · ${humanField(site.groupValues[2])}"
+        return when (field.substringAfterLast('.')) {
+            "phone" -> "Phone"
+            "email" -> "Email"
+            "nationalId" -> "National ID"
+            "password" -> "Password"
+            "firstName" -> "First name"
+            "lastName" -> "Last name"
+            "villageId" -> "Village"
+            "latitude", "longitude" -> "GPS point"
+            "tin" -> "TIN"
+            "association" -> "Association"
+            "associationMemberId" -> "Member ID"
+            "memberCheckToken" -> "Member check"
+            "dateOfBirth" -> "Date of birth"
+            "educationLevel" -> "Education level"
+            "hasDisability" -> "Disability question"
+            "gender" -> "Gender"
+            else -> field
+        }
+    }
+
     /** Fills in each site's village from its GPS point when the outbox did not have it (the phone was offline). */
     private suspend fun toRequest(queued: QueuedRegistration): CreateRegistrationDto =
         CreateRegistrationDto(
@@ -166,6 +213,7 @@ class RegistrationRepository(
             sites = toSites(queued),
             dataManagers = queued.dataManagers,
             declaration = queued.declaration,
+            language = queued.language,
         )
 
     private suspend fun toAddRequest(queued: QueuedRegistration): AddRegistrationDto {

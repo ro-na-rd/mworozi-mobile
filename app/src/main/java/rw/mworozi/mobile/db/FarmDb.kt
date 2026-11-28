@@ -62,6 +62,10 @@ interface CacheDao {
     @Query("SELECT * FROM local_cache WHERE cacheKey = :key")
     suspend fun get(key: String): CacheEntry?
 
+    /** Forgets every saved page, when the person signs out. */
+    @Query("DELETE FROM local_cache")
+    suspend fun clear()
+
     @Upsert
     suspend fun put(entry: CacheEntry)
 }

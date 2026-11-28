@@ -1,6 +1,7 @@
 package rw.mworozi.mobile.net
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonObject
 
 // Reviewing registrations, for administrators and associations, as the live API documents them (GET /docs-json,
 // tag "Admin members"). Dates are ISO-8601 strings. Every field has a default so a missing one never breaks a read.
@@ -19,6 +20,113 @@ data class AuthMeDto(
     val access: String? = null,
     /** True until the administrator has chosen their own password (the first sign-in with an issued one). */
     val mustChangePassword: Boolean = false,
+    /** Every role this person has (an administrator of two associations has two). */
+    val roles: List<AuthRoleDto>? = null,
+    /** The role in use: one of [roles]. */
+    val activeRoleId: String? = null,
+)
+
+/** One of the signed-in person's roles, as GET /auth/me lists them. */
+@Serializable
+data class AuthRoleDto(
+    val id: String = "",
+    val adminRole: String? = null,
+    val association: AdminAssociationDto? = null,
+    val organisation: AdminOrganisationDto? = null,
+    val access: String? = null,
+)
+
+/** Body of POST /auth/switch-role: the role to use from now on in this browser (or phone). */
+@Serializable
+data class SwitchRoleDto(val roleId: String)
+
+/** GET /admin/association/overview: an association's dashboard, for its administrators. */
+@Serializable
+data class AssociationOverviewDto(
+    val association: String = "",
+    val category: String? = null,
+    val membership: AssociationMembershipDto = AssociationMembershipDto(),
+    val operations: List<OperationTileDto>? = null,
+    val farms: List<AssociationFarmDto>? = null,
+    val districts: List<String>? = null,
+)
+
+@Serializable
+data class AssociationMembershipDto(
+    val members: Int = 0,
+    val newThisQuarter: Int = 0,
+    val active: Int = 0,
+    val activePct: Int = 0,
+    val applicants: Int = 0,
+    val pendingActivation: Int = 0,
+)
+
+@Serializable
+data class OperationTileDto(
+    val page: String? = null,
+    val label: String = "",
+    val value: String = "",
+    val sub: String? = null,
+)
+
+/** One farm of the association's members, as the dashboard lists them. */
+@Serializable
+data class AssociationFarmDto(
+    val siteId: String = "",
+    val code: String? = null,
+    val name: String = "",
+    val owner: String? = null,
+    val district: String? = null,
+    val sector: String? = null,
+    val size: String? = null,
+    val production: String? = null,
+    val animals: Int? = null,
+    val animalsUnit: String? = null,
+    val status: String? = null,
+)
+
+/**
+ * One member added by hand, as the import's columns. Dates are YYYY-MM-DD here; the server checks every field
+ * with the same rules as an imported row.
+ */
+@Serializable
+data class AddMemberDto(
+    val firstName: String = "",
+    val lastName: String = "",
+    val phone: String = "",
+    val nationalId: String = "",
+    val district: String = "",
+    val sector: String = "",
+    val cell: String = "",
+    val actorType: String = "",
+    val village: String = "",
+    val farmName: String = "",
+    val sex: String = "",
+    val dateOfBirth: String = "",
+    val farmType: String = "",
+    val email: String = "",
+    val memberId: String = "",
+)
+
+/** Body of POST /admin/members/{reference}/reveal-national-id: the administrator's own password. */
+@Serializable
+data class RevealRequestDto(val password: String)
+
+/** The full national ID, shown after the password is given. */
+@Serializable
+data class RevealedDto(val nationalId: String? = null)
+
+/** The answer to adding one member: added, or the reasons it was not. */
+@Serializable
+data class ImportActivationDto(val name: String = "", val phone: String? = null, val email: String? = null, val link: String = "")
+
+@Serializable
+data class ImportResultDto(
+    val added: Int = 0,
+    val leftOut: Int = 0,
+    val errors: Int = 0,
+    val duplicates: Int = 0,
+    val activations: List<ImportActivationDto> = emptyList(),
 )
 
 /** Body of POST /auth/change-password. The new password: at least 12 characters, letters and a number. */
@@ -165,7 +273,12 @@ data class DashboardDto(
     val invitations: DashInvitationsDto = DashInvitationsDto(),
     /** Platform only. */
     val associations: DashAssociationsDto? = null,
+    /** Platform only: sign-ins in the last 24 hours. */
+    val security: DashSecurityDto? = null,
 )
+
+@Serializable
+data class DashSecurityDto(val signIns: Int = 0, val wrongPasswords: Int = 0)
 
 @Serializable
 data class DashUsersDto(val systemAdmins: Int = 0, val associationAdmins: Int = 0, val farmers: Int = 0)
@@ -277,4 +390,46 @@ data class AdminRoleDto(
     val association: AdminAssociationDto? = null,
     val organisation: AdminOrganisationDto? = null,
     val access: String? = null,
+)
+
+/** One row of GET /admin/associations (system administrators): every association on the platform. */
+@Serializable
+data class AdminAssociationRowDto(
+    val code: String = "",
+    val name: String = "",
+    val shortName: String? = null,
+    /** poultry, piggery or apiculture. */
+    val category: String = "",
+    val members: Int = 0,
+    val admins: Int = 0,
+    val active: Boolean = true,
+)
+
+/** GET /admin/association/sectors/{kind}: one list of the association's operations (broilers, slaughterhouses, beekeepers…). */
+@Serializable
+data class SectorPageDto(
+    val kind: String = "",
+    val title: String = "",
+    val sub: String? = null,
+    val columns: List<SectorColumnDto>? = null,
+    val rows: List<SectorRowDto>? = null,
+    val foot: String? = null,
+)
+
+@Serializable
+data class SectorColumnDto(
+    val key: String = "",
+    val title: String = "",
+    val num: Boolean = false,
+)
+
+@Serializable
+data class SectorRowDto(
+    val userId: String? = null,
+    val reference: String? = null,
+    val siteId: String? = null,
+    val suspended: Boolean = false,
+    val pendingActivation: Boolean = false,
+    /** The values by column key: numbers, text, or null when not recorded. */
+    val values: JsonObject = JsonObject(emptyMap()),
 )

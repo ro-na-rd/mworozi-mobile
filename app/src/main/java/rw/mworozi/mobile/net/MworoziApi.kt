@@ -35,6 +35,10 @@ interface MworoziApi {
     @GET("locations/{id}/children")
     suspend fun children(@Path("id") id: Int): List<AdminAreaDto>
 
+    /** The area's outline as a GeoJSON Feature. Its geometry is null when the area has no outline. */
+    @GET("locations/{id}/boundary")
+    suspend fun boundary(@Path("id") id: Int): kotlinx.serialization.json.JsonObject
+
     @GET("locations/locate")
     suspend fun locate(
         @Query("lat") lat: String,
@@ -113,6 +117,22 @@ interface MworoziApi {
     @POST("me/farms/{farmId}/records")
     suspend fun addRecord(@Path("farmId") farmId: String, @Body body: NewRecordDto): FarmRecordDto
 
+    /** Finds the member by their number and emails them a code. 400 with a message when no member matches. */
+    @POST("registrations/member-check")
+    suspend fun memberCheck(@Body body: MemberCheckDto): Response<MemberCheckSentDto>
+
+    /** Checks the code from the member's email. 200 with the token; 400 when the code is wrong or expired. */
+    @POST("registrations/member-check/confirm")
+    suspend fun memberCheckConfirm(@Body body: MemberCheckConfirmDto): Response<MemberCheckTokenDto>
+
+    /** Sends a reset code to the account's email. 204 when accepted; 503 when codes cannot be sent. */
+    @POST("auth/forgot-password")
+    suspend fun forgotPassword(@Body body: ForgotPasswordDto): Response<ResponseBody>
+
+    /** Sets a new password with the code. 204 on success; 400 when the code or the password is not accepted. */
+    @POST("auth/reset-password")
+    suspend fun resetPassword(@Body body: ResetPasswordDto): Response<ResponseBody>
+
     /** Chooses a new password. 204 on success; the raw response is read for its status code. */
     @POST("auth/change-password")
     suspend fun changePassword(@Body body: ChangePasswordDto): Response<ResponseBody>
@@ -121,7 +141,37 @@ interface MworoziApi {
     @GET("auth/me")
     suspend fun me(): AuthMeDto
 
+    /** Switches to another of the person's roles (for example another association they administer). Returns who is signed in now. */
+    @POST("auth/switch-role")
+    suspend fun switchRole(@Body body: SwitchRoleDto): AuthMeDto
+
+    /**
+     * An association's dashboard, for its administrators: the association in use (see switch-role). A system
+     * administrator names the association to look into, read-only, with [association].
+     */
+    @GET("admin/association/overview")
+    suspend fun associationOverview(
+        @Query("months") months: Int = 12,
+        @Query("association") association: String? = null,
+    ): AssociationOverviewDto
+
+    /** One list of the association's operations, e.g. broilers, slaughterhouses or beekeepers (an overview tile's page). */
+    @GET("admin/association/sectors/{kind}")
+    suspend fun sectorPage(@Path("kind") kind: String, @Query("association") association: String? = null): SectorPageDto
+
+    /** Every association on the platform (system administrators). */
+    @GET("admin/associations")
+    suspend fun adminAssociations(): List<AdminAssociationRowDto>
+
     /** Registrations to review. status: SUBMITTED, APPROVED or REJECTED; null for all. Admins and associations only. */
+    /** The full national ID, after the administrator's own password. Recorded in the audit trail on the server. */
+    @POST("admin/members/{reference}/reveal-national-id")
+    suspend fun revealNationalId(@Path("reference") reference: String, @Body body: RevealRequestDto): Response<RevealedDto>
+
+    /** Adds one member by hand. 200 with the activation link; 400 with the reasons when a field has a problem. */
+    @POST("admin/association/members")
+    suspend fun addMember(@Body body: AddMemberDto, @Query("consent") consent: Boolean): Response<ImportResultDto>
+
     @GET("admin/members")
     suspend fun adminMembers(@Query("status") status: String?): List<MemberDto>
 

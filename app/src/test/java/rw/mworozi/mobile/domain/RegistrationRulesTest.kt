@@ -62,7 +62,7 @@ class RegistrationRulesTest {
     fun numberAnswersMustBeNumbers() {
         val questions = listOf(QuestionDto(key = "now", label = "Hives in use", type = "number"))
         assertEquals(
-            listOf("Hives in use must be a number."),
+            listOf("Enter a whole number, for example 120."),
             RegistrationRules.answerProblems(questions, mapOf("now" to JsonPrimitive("twenty"))),
         )
     }

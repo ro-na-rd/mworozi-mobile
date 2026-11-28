@@ -88,6 +88,7 @@ class RegistrationOutboxSync(
                             sites = sites,
                             dataManagers = queued.dataManagers,
                             declaration = queued.declaration,
+                            language = queued.language,
                         ),
                     )
                 }

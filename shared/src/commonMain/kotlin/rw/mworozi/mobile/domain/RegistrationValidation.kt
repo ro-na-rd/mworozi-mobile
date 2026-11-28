@@ -22,9 +22,9 @@ object RegistrationValidation {
         if (email.matches(raw.trim())) null else "Enter an email address like name@example.com."
 
     fun passwordProblem(password: String): String? = when {
-        password.length < 12 -> "The password needs at least 12 characters."
+        password.length < 12 -> "Use at least 12 characters for your password."
         !password.any { it.isLetter() } || !password.any { it.isDigit() } ->
-            "The password needs letters and a number."
+            "Use letters and at least one number in your password."
         else -> null
     }
 
@@ -49,10 +49,14 @@ object RegistrationValidation {
             val answer = answers[question.key]
             val empty = answer == null || (answer is JsonPrimitive && answer.content.isBlank()) ||
                 (answer is JsonArray && answer.isEmpty())
+            // The wording the design asks for, where it asks for it; otherwise the field's name and what is missing.
             when {
+                question.required && empty && question.key == "productions" -> "Select at least one production type."
+                question.required && empty && question.key == "hives" -> "Select at least one hive type."
                 question.required && empty -> "${question.label} is required."
                 question.type == "number" && !empty && answer is JsonPrimitive &&
-                    answer.content.toDoubleOrNull() == null -> "${question.label} must be a number."
+                    answer.content.replace(Regex("[\\s,]"), "").toLongOrNull() == null ->
+                    "Enter a whole number, for example 120."
                 else -> null
             }
         }

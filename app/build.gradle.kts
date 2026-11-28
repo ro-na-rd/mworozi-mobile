@@ -20,6 +20,9 @@ android {
         // The emulator reaches the PC's localhost through 10.0.2.2. For a physical phone, use the PC's LAN address.
         // Emulator default. For a phone on the same Wi-Fi, build with -PapiBaseUrl=http://<PC-LAN-IP>:4001/api/v1/
         buildConfigField("String", "API_BASE_URL", "\"${providers.gradleProperty("apiBaseUrl").getOrElse("http://10.0.2.2:4001/api/v1/")}\"")
+        // The help desk, shown on every registration step. Set with -PhelpPhone=... and -PhelpEmail=...; empty hides the box.
+        buildConfigField("String", "HELP_PHONE", "\"${providers.gradleProperty("helpPhone").getOrElse("")}\"")
+        buildConfigField("String", "HELP_EMAIL", "\"${providers.gradleProperty("helpEmail").getOrElse("")}\"")
     }
 
     buildTypes {
@@ -49,6 +52,7 @@ dependencies {
     implementation(project(":shared"))
 
     implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.core.splashscreen)
     implementation(libs.androidx.activity.compose)
 
     implementation(platform(libs.androidx.compose.bom))
@@ -67,6 +71,9 @@ dependencies {
     ksp(libs.androidx.room.compiler)
 
     implementation(libs.androidx.work.runtime.ktx)
+
+    // OpenStreetMap tiles for pinning a farm on the map (no API key needed).
+    implementation("org.osmdroid:osmdroid-android:6.1.18")
 
     implementation(libs.retrofit)
     implementation(libs.okhttp)

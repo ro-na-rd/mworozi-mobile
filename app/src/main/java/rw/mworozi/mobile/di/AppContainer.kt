@@ -2,6 +2,10 @@ package rw.mworozi.mobile.di
 
 import android.content.Context
 import com.jakewharton.retrofit2.converter.kotlinx.serialization.asConverterFactory
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -15,6 +19,7 @@ import rw.mworozi.mobile.net.SessionRenewer
 import rw.mworozi.mobile.data.DraftRepository
 import rw.mworozi.mobile.data.FarmRepository
 import rw.mworozi.mobile.data.LocationRepository
+import rw.mworozi.mobile.data.OnboardingStore
 import rw.mworozi.mobile.data.ReferenceRepository
 import rw.mworozi.mobile.data.RegistrationRepository
 import rw.mworozi.mobile.db.AppDatabase
@@ -65,7 +70,19 @@ class AppContainer(context: Context) {
     val locations = LocationRepository(api, appContext)
     val registrations = RegistrationRepository(database.pendingRegistrations(), api, locations, json, appContext)
     val auth = AuthRepository(api, json, session, vault)
+    val onboarding = OnboardingStore(appContext)
     val farms = FarmRepository(api, database.pendingRecords(), database.cache(), json, appContext, database.pendingBatches())
     val drafts = DraftRepository(api, json)
     val admin = AdminRepository(api, database.pendingDecisions(), database.cache(), json, appContext)
+
+    private val background = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /**
+     * Signing out on purpose: the next person on this phone does not see this person's saved pages (farms, members,
+     * dashboards). Work waiting to be sent stays in its queues.
+     */
+    fun signOutAndForget() {
+        auth.signOut()
+        background.launch { database.cache().clear() }
+    }
 }

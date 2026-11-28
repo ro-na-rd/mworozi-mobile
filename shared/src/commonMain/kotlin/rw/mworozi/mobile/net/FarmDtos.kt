@@ -26,6 +26,18 @@ data class VerifySignInDto(
     val code: String,
 )
 
+/** Asks for a 6-digit reset code by email. The same answer whether or not the account exists. */
+@Serializable
+data class ForgotPasswordDto(val identifier: String)
+
+/** Sets a new password with the code from the email. */
+@Serializable
+data class ResetPasswordDto(
+    val identifier: String,
+    val code: String,
+    val newPassword: String,
+)
+
 @Serializable
 data class AuthUserDto(
     val id: String = "",

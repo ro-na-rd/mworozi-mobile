@@ -75,6 +75,9 @@ class SessionInterceptor(private val store: SessionStore) : Interceptor {
         }
 
         val response = chain.proceed(request)
+        // Sending a queued registration creates the new person's account, and the server signs that person in. The
+        // phone keeps whoever is using it (an administrator, a field agent, or nobody): the farmer signs in themselves.
+        if (original.method == "POST" && original.url.encodedPath.endsWith("/registrations")) return response
         response.headers("Set-Cookie").forEach { header ->
             val pair = header.substringBefore(';')
             if (pair.startsWith("${SessionStore.COOKIE_NAME}=")) {

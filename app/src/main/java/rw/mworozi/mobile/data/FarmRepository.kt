@@ -214,17 +214,26 @@ class FarmRepository(
                 ),
             )
         }
+        batches.withStatus(SyncStatus.SENDING).forEach { item ->
+            batches.update(
+                item.copy(
+                    status = SyncStatus.NEEDS_CHECK,
+                    lastError = "The app stopped while sending. Check the farm's batches before sending it again.",
+                    updatedAt = System.currentTimeMillis(),
+                ),
+            )
+        }
     }
 
     /** Sends the queued records. Returns true when some could not reach the server and should be tried again later. */
     suspend fun sendPending(): Boolean {
         var retryLater = false
-        for (item in records.withStatus(SyncStatus.PENDING)) {
-            if (send(item) == SendOutcome.RETRY) retryLater = true
-        }
         // Batches first in the same run: a record may refer to a batch that was just created.
         for (item in batches.withStatus(SyncStatus.PENDING)) {
             if (sendBatch(item) == SendOutcome.RETRY) retryLater = true
+        }
+        for (item in records.withStatus(SyncStatus.PENDING)) {
+            if (send(item) == SendOutcome.RETRY) retryLater = true
         }
         return retryLater
     }

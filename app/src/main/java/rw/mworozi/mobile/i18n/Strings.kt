@@ -45,3 +45,6 @@ object Strings {
 
 /** Short name used in the screens. */
 fun t(text: String): String = Strings.t(text)
+
+/** The translated text with values filled in: use %1$s, %2$s … in the English key. */
+fun tf(text: String, vararg values: Any): String = String.format(Strings.t(text), *values)

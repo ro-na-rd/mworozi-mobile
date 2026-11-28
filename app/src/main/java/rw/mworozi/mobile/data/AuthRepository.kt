@@ -8,6 +8,8 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import retrofit2.HttpException
 import rw.mworozi.mobile.net.ChangePasswordDto
+import rw.mworozi.mobile.net.ForgotPasswordDto
+import rw.mworozi.mobile.net.ResetPasswordDto
 import rw.mworozi.mobile.net.MworoziApi
 import rw.mworozi.mobile.net.SessionStore
 import rw.mworozi.mobile.net.SignInDto
@@ -89,6 +91,15 @@ class AuthRepository(
      * Asks the server who is signed in and keeps their administrator role on the phone.
      * UPDATED: the role is current. OFFLINE: no answer; the saved role is kept. SIGNED_OUT: the server no longer knows the session.
      */
+    /**
+     * Uses another of the person's roles (an association they administer). Needs a connection: the server
+     * switches the session, then the saved role is refreshed. Throws when the switch is refused or offline.
+     */
+    suspend fun switchRole(roleId: String): RoleRefresh {
+        api.switchRole(rw.mworozi.mobile.net.SwitchRoleDto(roleId))
+        return refreshRole()
+    }
+
     suspend fun refreshRole(): RoleRefresh = try {
         val me = api.me()
         val scope = me.association?.name?.takeIf { it.isNotBlank() }
@@ -113,6 +124,45 @@ class AuthRepository(
     }
 
     enum class RoleRefresh { UPDATED, OFFLINE, SIGNED_OUT }
+
+    sealed interface ResetResult {
+        data object Done : ResetResult
+        data class Failed(val message: String) : ResetResult
+    }
+
+    /** Emails a 6-digit reset code. The answer is the same whether or not the account exists. */
+    suspend fun requestPasswordReset(identifier: String): ResetResult = try {
+        val response = api.forgotPassword(ForgotPasswordDto(identifier.trim()))
+        val code = response.code()
+        response.body()?.close()
+        when {
+            response.isSuccessful -> ResetResult.Done
+            code == 503 -> ResetResult.Failed("Codes cannot be sent right now. Ask your association for help.")
+            else -> ResetResult.Failed("The server is not available. Try again later.")
+        }
+    } catch (e: IOException) {
+        ResetResult.Failed("No connection. Ask for the code when the phone is online.")
+    }
+
+    /** Sets the new password with the emailed code. The saved password is updated too, so this phone can still sign in offline. */
+    suspend fun resetPassword(identifier: String, code: String, newPassword: String): ResetResult = try {
+        val response = api.resetPassword(ResetPasswordDto(identifier.trim(), code.trim(), newPassword))
+        val status = response.code()
+        val errorText = response.errorBody()?.string().orEmpty()
+        response.body()?.close()
+        when {
+            response.isSuccessful -> {
+                vault.identifier()?.takeIf { it.equals(identifier.trim(), ignoreCase = true) }?.let { vault.save(it, newPassword) }
+                ResetResult.Done
+            }
+            status == 400 -> ResetResult.Failed(
+                serverMessage(errorText) ?: "That code is not correct, or it has expired. Ask for a new one.",
+            )
+            else -> ResetResult.Failed("The server is not available. Try again later.")
+        }
+    } catch (e: IOException) {
+        ResetResult.Failed("No connection. Reset the password when the phone is online.")
+    }
 
     /**
      * Signs in with the server when there is a connection. Without one, the details are checked against the saved

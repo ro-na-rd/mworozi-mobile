@@ -11,13 +11,23 @@ import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.double
+import kotlin.math.asin
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.math.sqrt
 import rw.mworozi.mobile.net.AdminAreaDto
 import rw.mworozi.mobile.net.MworoziApi
 import java.io.IOException
 import kotlin.coroutines.resume
 
 /** The village a site is in, found from its GPS point. */
-data class VillageMatch(val village: AdminAreaDto, val exact: Boolean)
+data class VillageMatch(val village: AdminAreaDto, val exact: Boolean, val path: List<AdminAreaDto> = emptyList())
 
 class LocationRepository(private val api: MworoziApi, private val context: Context) {
 
@@ -48,11 +58,30 @@ class LocationRepository(private val api: MworoziApi, private val context: Conte
         bundled[parent.id.toString()].orEmpty()
     }
 
+    /** The village outline as rings of (lat, lng) points. Null when the village has no outline or the API is unreachable. */
+    suspend fun outline(villageId: Int): List<List<Pair<Double, Double>>>? {
+        return try {
+            val geometry = api.boundary(villageId)["geometry"] as? JsonObject ?: return null
+            val coords = geometry["coordinates"] as? JsonArray ?: return null
+            fun ring(element: JsonElement): List<Pair<Double, Double>> = (element as JsonArray).map { point ->
+                val xy = point as JsonArray
+                xy[1].jsonPrimitive.double to xy[0].jsonPrimitive.double
+            }
+            if ((geometry["type"] as? JsonPrimitive)?.content == "Polygon") {
+                coords.map { ring(it) }
+            } else {
+                coords.flatMap { polygon -> (polygon as JsonArray).map { ring(it) } }
+            }
+        } catch (e: Exception) {
+            null
+        }
+    }
+
     /** Null when the API does not know a village for this point. */
     suspend fun villageAt(latitude: Double, longitude: Double): VillageMatch? {
         val result = api.locate(latitude.toString(), longitude.toString())
         val village = result.path.orEmpty().lastOrNull { it.level == "VILLAGE" } ?: return null
-        return VillageMatch(village, result.exact)
+        return VillageMatch(village, result.exact, result.path.orEmpty())
     }
 }
 
@@ -68,4 +97,13 @@ suspend fun Context.currentLocation(): Location? = suspendCancellableCoroutine {
         .addOnSuccessListener { location -> continuation.resume(location) }
         .addOnFailureListener { continuation.resume(null) }
     continuation.invokeOnCancellation { cancellation.cancel() }
+}
+
+/** Distance in kilometres between two points (haversine). */
+fun distanceKm(lat1: Double, lng1: Double, lat2: Double, lng2: Double): Double {
+    val dLat = Math.toRadians(lat2 - lat1)
+    val dLng = Math.toRadians(lng2 - lng1)
+    val a = sin(dLat / 2) * sin(dLat / 2) +
+        cos(Math.toRadians(lat1)) * cos(Math.toRadians(lat2)) * sin(dLng / 2) * sin(dLng / 2)
+    return 2 * 6371.0 * asin(sqrt(a))
 }

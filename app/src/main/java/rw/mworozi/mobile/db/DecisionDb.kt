@@ -59,6 +59,7 @@ interface PendingDecisionDao {
     )
     suspend fun openCount(reference: String, siteId: String?): Int
 
-    @Query("DELETE FROM pending_decisions WHERE id = :id AND status IN ('FAILED', 'SENT')")
+    // NEEDS_CHECK too: the person checked the registration, so the decision no longer blocks it.
+    @Query("DELETE FROM pending_decisions WHERE id = :id AND status IN ('FAILED', 'SENT', 'NEEDS_CHECK')")
     suspend fun deleteFinished(id: String)
 }

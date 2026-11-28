@@ -21,6 +21,13 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Checkbox
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import rw.mworozi.mobile.net.AddMemberDto
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -46,9 +53,28 @@ fun AdminListScreen(
     title: String = t("Review registrations"),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    val visible = state.members.filter { m ->
-        DecisionRules.matches(state.query, m.reference, "${m.firstName} ${m.lastName}", m.phone)
+    // The registry's filters, as the design: value chain and district, newest first, 20 to a page.
+    var category by remember { mutableStateOf<String?>(null) }
+    var district by remember { mutableStateOf<String?>(null) }
+    var page by remember { mutableIntStateOf(0) }
+    var addingMember by remember { mutableStateOf(false) }
+    if (addingMember) AddMemberDialog(viewModel = viewModel, onDismiss = { addingMember = false })
+    val districts = remember(state.members) { state.members.mapNotNull { it.district?.takeIf { d -> d.isNotBlank() } }.distinct().sorted() }
+    // Possible duplicates: registrations that share a phone number. Found among the registrations loaded here.
+    val duplicatePhones = remember(state.members) {
+        state.members.mapNotNull { it.phone?.takeIf { p -> p.isNotBlank() } }.groupingBy { it }.eachCount().filterValues { it > 1 }.keys
     }
+    var onlyDuplicates by remember { mutableStateOf(false) }
+    val visible = state.members
+        .filter { m -> !onlyDuplicates || (m.phone != null && m.phone in duplicatePhones) }
+        .filter { m -> DecisionRules.matches(state.query, m.reference, "${m.firstName} ${m.lastName}", m.phone) }
+        .filter { m -> category == null || m.category.equals(category, ignoreCase = true) }
+        .filter { m -> district == null || m.district == district }
+        .sortedByDescending { it.submittedAt.orEmpty() }
+    val pageCount = maxOf(1, (visible.size + PAGE_SIZE - 1) / PAGE_SIZE)
+    val shownPage = page.coerceIn(0, pageCount - 1)
+    val pageItems = visible.drop(shownPage * PAGE_SIZE).take(PAGE_SIZE)
+    val filtersOn = category != null || district != null || onlyDuplicates || state.query.isNotBlank() || state.filter != AdminListState.FILTER_TO_REVIEW
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -113,6 +139,65 @@ fun AdminListScreen(
             )
         }
 
+        item {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                // Members are added by their association (the server allows only association administrators).
+                if (state.adminRole == "ASSOCIATION_ADMIN") {
+                    OutlinedButton(onClick = { addingMember = true }) { Text(t("Add a member")) }
+                }
+                if (duplicatePhones.isNotEmpty()) {
+                    FilterChip(
+                        selected = onlyDuplicates,
+                        onClick = { onlyDuplicates = !onlyDuplicates; page = 0 },
+                        label = { Text("${t("Possible duplicates")} (${duplicatePhones.size})") },
+                    )
+                }
+            }
+        }
+
+        item {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(
+                    listOf(null to t("All value chains"), "poultry" to t("Poultry"), "piggery" to t("Piggery"), "apiculture" to t("Apiculture")),
+                ) { (value, label) ->
+                    FilterChip(selected = category == value, onClick = { category = value; page = 0 }, label = { Text(label) })
+                }
+            }
+        }
+
+        if (districts.isNotEmpty()) {
+            item {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(listOf<String?>(null) + districts) { value ->
+                        FilterChip(
+                            selected = district == value,
+                            onClick = { district = value; page = 0 },
+                            label = { Text(value ?: t("All districts")) },
+                        )
+                    }
+                }
+            }
+        }
+
+        item {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "${visible.size} ${t("registrations, newest first")}",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                if (filtersOn) {
+                    TextButton(onClick = {
+                        category = null
+                        district = null
+                        onlyDuplicates = false
+                        page = 0
+                        viewModel.setQuery("")
+                        viewModel.setFilter(AdminListState.FILTER_TO_REVIEW)
+                    }) { Text(t("Clear filters")) }
+                }
+            }
+        }
+
         state.message?.let { message ->
             item { Text(message, style = MaterialTheme.typography.bodyMedium) }
         }
@@ -130,14 +215,112 @@ fun AdminListScreen(
             item { Text(t("No registrations here.")) }
         }
 
-        items(visible, key = { it.reference }) { member ->
+        items(pageItems, key = { it.reference }) { member ->
             MemberCard(
                 member = member,
                 decisions = state.decisions.filter { it.reference == member.reference },
                 onClick = { onOpen(member.reference) },
             )
         }
+
+        if (visible.size > PAGE_SIZE) {
+            item {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = { page = shownPage - 1 }, enabled = shownPage > 0) { Text(t("Previous")) }
+                    Text("${shownPage + 1} / $pageCount", style = MaterialTheme.typography.bodySmall)
+                    TextButton(onClick = { page = shownPage + 1 }, enabled = shownPage < pageCount - 1) { Text(t("Next")) }
+                }
+            }
+        }
     }
+}
+
+private const val PAGE_SIZE = 20
+
+/**
+ * Adds one member by hand. The fields are the import's columns; the server checks them, and the answer is shown
+ * here: the activation link when the member is added, or each reason it was not.
+ */
+@Composable
+private fun AddMemberDialog(viewModel: AdminListViewModel, onDismiss: () -> Unit) {
+    val values = remember { mutableStateMapOf<String, String>() }
+    var consent by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    val added = t("Member added.")
+    val fields = listOf(
+        "firstName" to t("First name"),
+        "lastName" to t("Last name"),
+        "phone" to t("Phone (07…)"),
+        "nationalId" to t("National ID (16 digits)"),
+        "email" to t("Email (they get their activation link there)"),
+        "sex" to t("Sex (Female or Male)"),
+        "dateOfBirth" to t("Date of birth (YYYY-MM-DD)"),
+        "district" to t("District"),
+        "sector" to t("Sector"),
+        "cell" to t("Cell"),
+        "village" to t("Village"),
+        "actorType" to t("Actor type (as in the template)"),
+        "farmName" to t("Farm or business name"),
+        "farmType" to t("Farm type (optional)"),
+        "memberId" to t("Member ID (optional)"),
+    )
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(t("Add a member")) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                fields.forEach { (key, label) ->
+                    OutlinedTextField(
+                        value = values[key].orEmpty(),
+                        onValueChange = { values[key] = it },
+                        label = { Text(label) },
+                        singleLine = true,
+                        enabled = !busy,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = consent, onCheckedChange = { consent = it })
+                    Text(t("This person agreed to be registered by the association."), style = MaterialTheme.typography.bodySmall)
+                }
+                message?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = if (it.startsWith(added)) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error) }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = consent && !busy && values["firstName"].orEmpty().isNotBlank() && values["lastName"].orEmpty().isNotBlank(),
+                onClick = {
+                    busy = true
+                    viewModel.addMember(
+                        AddMemberDto(
+                            firstName = values["firstName"].orEmpty().trim(),
+                            lastName = values["lastName"].orEmpty().trim(),
+                            phone = values["phone"].orEmpty().trim(),
+                            nationalId = values["nationalId"].orEmpty().trim(),
+                            district = values["district"].orEmpty().trim(),
+                            sector = values["sector"].orEmpty().trim(),
+                            cell = values["cell"].orEmpty().trim(),
+                            actorType = values["actorType"].orEmpty().trim(),
+                            village = values["village"].orEmpty().trim(),
+                            farmName = values["farmName"].orEmpty().trim(),
+                            sex = values["sex"].orEmpty().trim(),
+                            dateOfBirth = values["dateOfBirth"].orEmpty().trim(),
+                            farmType = values["farmType"].orEmpty().trim(),
+                            email = values["email"].orEmpty().trim(),
+                            memberId = values["memberId"].orEmpty().trim(),
+                        ),
+                        consent,
+                    ) { result ->
+                        busy = false
+                        message = result
+                        if (result.startsWith(added)) onDismiss()
+                    }
+                },
+            ) { Text(t("Add")) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(t("Cancel")) } },
+    )
 }
 
 /** One registration in the list: who, what, and any decision still waiting on this phone. */
@@ -200,13 +383,20 @@ fun AdminMemberScreen(viewModel: AdminMemberViewModel, onBack: () -> Unit, onRec
                 Column(Modifier.weight(1f).padding(end = 8.dp)) {
                     Text("${detail.firstName} ${detail.lastName}".trim(), style = MaterialTheme.typography.headlineSmall)
                     Text(detail.reference, style = MaterialTheme.typography.bodySmall)
+                    // The profile header as the design shows it: where the farmer is, and who they are linked to.
+                    val place = listOfNotNull(detail.district, detail.areaAnchors?.takeIf { it.isNotBlank() }).joinToString(", ")
+                    if (place.isNotBlank()) {
+                        Text(place, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    val linked = listOfNotNull(detail.role?.title, detail.associationName).filter { it.isNotBlank() }.joinToString(" · ")
+                    if (linked.isNotBlank()) Text(linked, style = MaterialTheme.typography.bodySmall)
                 }
                 val (statusText, tone) = memberStatus(detail.status)
                 StatusChip(statusText, tone)
             }
         }
 
-        item { PersonCard(detail) }
+        item { PersonCard(detail, onReveal = viewModel::revealNationalId) }
 
         // The registration itself: approve, or reject with a reason.
         val registrationOpen = state.decisions.firstOrNull { it.siteId == null && it.status in OpenDecisionStatuses }
@@ -283,7 +473,53 @@ fun AdminMemberScreen(viewModel: AdminMemberViewModel, onBack: () -> Unit, onRec
 private data class RejectTarget(val siteId: String?, val name: String)
 
 @Composable
-private fun PersonCard(detail: MemberDetailDto) {
+private fun PersonCard(detail: MemberDetailDto, onReveal: (String, (String?, String?) -> Unit) -> Unit) {
+    var revealed by remember { mutableStateOf<String?>(null) }
+    var asking by remember { mutableStateOf(false) }
+    var password by remember { mutableStateOf("") }
+    var problem by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    if (asking) {
+        AlertDialog(
+            onDismissRequest = { asking = false },
+            title = { Text(t("Confirm it's you")) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        t("Enter your password to see the full national ID. This view is recorded in the audit trail."),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    OutlinedTextField(
+                        value = password,
+                        onValueChange = { password = it },
+                        label = { Text(t("Password")) },
+                        singleLine = true,
+                        enabled = !busy,
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    problem?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = !busy && password.isNotEmpty(), onClick = {
+                    busy = true
+                    onReveal(password) { id, message ->
+                        busy = false
+                        if (id != null) {
+                            revealed = id
+                            asking = false
+                            password = ""
+                            problem = null
+                        } else {
+                            problem = message
+                        }
+                    }
+                }) { Text(t("Show")) }
+            },
+            dismissButton = { TextButton(onClick = { asking = false; password = ""; problem = null }) { Text(t("Cancel")) } },
+        )
+    }
     SectionCard {
         Text(t("Details"), style = MaterialTheme.typography.titleSmall)
         InfoLine(t("Role"), detail.role?.title)
@@ -291,6 +527,14 @@ private fun PersonCard(detail: MemberDetailDto) {
         InfoLine(t("Member ID"), detail.memberId)
         InfoLine(t("Phone"), detail.phone)
         InfoLine(t("Email"), detail.person?.email)
+        // The full national ID is not shown here: the design asks for the password first. The first and last digits are enough to tell people apart.
+        val masked = detail.person?.nationalId?.takeIf { it.length >= 8 }?.let { "${it.take(4)} •••• •••• ${it.takeLast(4)}" }
+        InfoLine(t("National ID"), revealed ?: masked)
+        if (revealed == null && masked != null) {
+            OutlinedButton(onClick = { asking = true }) { Text(t("Show full ID")) }
+        }
+        InfoLine(t("Sex"), detail.person?.gender?.lowercase()?.replaceFirstChar { it.uppercase() })
+        InfoLine(t("Date of birth"), detail.person?.dateOfBirth)
         InfoLine(t("District"), detail.district)
         InfoLine(t("Farms"), detail.sites.toString())
         InfoLine(t("Submitted"), detail.submittedAt.day())
