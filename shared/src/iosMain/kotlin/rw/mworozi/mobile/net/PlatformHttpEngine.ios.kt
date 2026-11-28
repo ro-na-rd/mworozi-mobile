@@ -11,6 +11,6 @@ import io.ktor.client.engine.darwin.Darwin
  */
 actual fun createPlatformHttpEngine(): HttpClientEngine = Darwin.create {
     configureRequest {
-        setHTTPShouldHandleCookies(false)
+        HTTPShouldHandleCookies = false
     }
 }
