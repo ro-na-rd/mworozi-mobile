@@ -176,6 +176,15 @@ fun SharedRegistrationApp(
         }
     }
 
+    // Sign-in and the farms are their own full screen: inside the scrolling column below, their own scrolling
+    // column was measured with an endless height, which crashes the app on iOS.
+    if (step == null && showManagement) {
+        MworoziTheme {
+            SharedFarmerManagement(api, store, farmQueue) { showManagement = false }
+        }
+        return
+    }
+
     MworoziTheme {
         Scaffold { insets ->
             Column(
@@ -199,11 +208,7 @@ fun SharedRegistrationApp(
                     }
                 }
 
-                if (step == null && showManagement) {
-                    SharedFarmerManagement(api, store, farmQueue) {
-                        showManagement = false
-                    }
-                } else if (step == null) {
+                if (step == null) {
                     Text(
                         "Register your farm in a few steps. Your progress is saved on this device before it is sent.",
                         style = MaterialTheme.typography.bodyLarge,

@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Install Mworozi</title>
+<style>
+  :root { --green: #1B5E20; --blue: #0789CF; --ink: #09090B; --muted: #52525B; --line: #E4E4E7; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, 'Segoe UI', Roboto, system-ui, sans-serif; color: var(--ink); background: #FAFAFA; }
+  main { max-width: 480px; margin: 0 auto; padding: 28px 20px 40px; }
+  .app { display: flex; gap: 16px; align-items: center; }
+  .app img { width: 84px; height: 84px; border-radius: 20px; box-shadow: 0 4px 14px rgba(0,0,0,0.18); }
+  h1 { margin: 0; font-size: 26px; }
+  .sub { margin: 4px 0 0; color: var(--muted); font-size: 14px; }
+  .download { display: block; margin: 24px 0 8px; padding: 16px; border-radius: 12px; background: var(--blue); color: #fff;
+    text-align: center; font-size: 18px; font-weight: 600; text-decoration: none; }
+  .meta { margin: 0; text-align: center; color: var(--muted); font-size: 13px; }
+  h2 { font-size: 17px; margin: 28px 0 10px; color: var(--green); }
+  ol { margin: 0; padding-left: 22px; line-height: 1.55; font-size: 15px; }
+  ol li { margin-bottom: 10px; }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; font-size: 14px; line-height: 1.5; color: var(--muted); }
+  .card strong { color: var(--ink); }
+</style>
+</head>
+<body>
+<main>
+  <div class="app">
+    <img src="icon.png" alt="">
+    <div>
+      <h1>Mworozi</h1>
+      <p class="sub">Mworozi Farmer Association · poultry, piggery and apiculture</p>
+    </div>
+  </div>
+
+  <a class="download" href="mworozi.apk" download>Download for Android</a>
+  <p class="meta">Test version · built {{BUILT}}</p>
+
+  <h2>How to install it on your Android phone</h2>
+  <ol>
+    <li>Tap <strong>Download for Android</strong> above.</li>
+    <li>Chrome asks twice, because the test app comes from the computer on your Wi-Fi, not from the Play Store:
+      at <strong>File can't be downloaded securely</strong> tap <strong>Keep</strong>, then at
+      <strong>File might be harmful</strong> tap <strong>Download anyway</strong>.</li>
+    <li>When the download finishes, tap <strong>Open</strong> (or open <strong>mworozi.apk</strong> from your Downloads or notifications).</li>
+    <li>If the phone says it cannot install apps from this source, tap <strong>Settings</strong>, turn on <strong>Allow from this source</strong>, then go back.</li>
+    <li>Tap <strong>Install</strong>. Already have Mworozi? It updates and keeps your data.</li>
+    <li>Tap <strong>Open</strong>. From now on, Mworozi is on your phone with its icon, like any other app.</li>
+  </ol>
+
+  <h2>When you open it</h2>
+  <div class="card">
+    You first see the splash page: the coat of arms and <strong>MWOROZI ASSOCIATION</strong>. After 4 seconds the
+    <strong>sign-in</strong> page opens. Sign in with your email and password, or tap <strong>Register</strong> to
+    register a farm. Registrations work without internet and are sent when the phone is online again.
+  </div>
+
+  <h2>While testing</h2>
+  <div class="card">
+    Keep the phone on the <strong>same Wi-Fi</strong> as the computer that shows this page: the test app talks to the
+    Mworozi server on that computer. <strong>iPhone:</strong> the iPhone version is still in testing and cannot be
+    installed from this page yet.
+  </div>
+</main>
+</body>
+</html>

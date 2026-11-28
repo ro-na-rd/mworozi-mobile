@@ -37,8 +37,14 @@ New-Item -ItemType Directory -Force -Path $share | Out-Null
 $apk = Join-Path $root 'app\build\outputs\apk\debug\app-debug.apk'
 Copy-Item $apk (Join-Path $share 'mworozi.apk') -Force
 
+# The page the QR code opens: the app's icon and name, a download button and how to install it.
+Copy-Item (Join-Path $root 'app\src\main\res\mipmap-xxxhdpi\ic_launcher.png') (Join-Path $share 'icon.png') -Force
+$page = Get-Content -Raw -Encoding UTF8 (Join-Path $PSScriptRoot 'install-page.html')
+$page = $page.Replace('{{BUILT}}', (Get-Date -Format 'd MMM yyyy, HH:mm'))
+[System.IO.File]::WriteAllText((Join-Path $share 'index.html'), $page, (New-Object System.Text.UTF8Encoding $false))
+
 # 3. QR code (installs the qrcode package on first use).
-$url = "http://${Ip}:${Port}/mworozi.apk"
+$url = "http://${Ip}:${Port}/"
 $qr = Join-Path $share 'qr.png'
 $py = @"
 import sys
@@ -67,9 +73,9 @@ if (-not $listening) {
 }
 
 Write-Host ''
-Write-Host "Download link: $url"
+Write-Host "Install page:  $url  (download button and install steps)"
 Write-Host "QR code:       $qr  (opened now)"
 Write-Host ''
-Write-Host 'On the phone: scan the QR code, open the download, and allow installing from this source.'
+Write-Host 'On the phone: scan the QR code; the page that opens explains how to download and install the app.'
 Write-Host 'If the phone cannot connect, allow Python through the Windows firewall when it asks.'
 Start-Process $qr
