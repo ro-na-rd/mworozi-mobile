@@ -374,7 +374,7 @@ class RegistrationViewModel(private val container: AppContainer) : ViewModel() {
             val email = state.person.email.trim()
             val password = state.person.password
             if (email.isBlank() || password.isBlank()) {
-                _state.update { it.copy(notice = t("To save for later, enter your email and password on the About step.")) }
+                _state.update { it.copy(notice = t("To save for later, enter your email on About you and choose a password on the last step.")) }
                 return
             }
             email to password
@@ -620,24 +620,17 @@ class RegistrationViewModel(private val container: AppContainer) : ViewModel() {
             val p = state.person
             // A signed-in person's account details are already on the account.
             if (!state.signedIn) {
-                if (p.firstName.isBlank()) add(t("Enter the first name."))
-                if (p.lastName.isBlank()) add(t("Enter the last name."))
-                RegistrationRules.phoneProblem(p.phone)?.let { add(it) }
+                if (p.lastName.isBlank()) add(t("Enter your family name."))
+                if (p.firstName.isBlank()) add(t("Enter your given name."))
                 RegistrationRules.emailProblem(p.email)?.let { add(it) }
-                RegistrationRules.passwordProblem(p.password)?.let { add(it) }
-                // The password may not contain the person's name (as the design's rule states).
-                val name = listOf(p.firstName, p.lastName).map { it.trim().lowercase() }.filter { it.length >= 3 }
-                if (p.password.isNotEmpty() && name.any { p.password.lowercase().contains(it) }) {
-                    add(t("Your password must not contain your name."))
-                }
-                if (p.password != p.passwordAgain) add(t("The two passwords do not match."))
+                RegistrationRules.phoneProblem(p.phone)?.let { add(it) }
             }
             if (state.isFarmer) {
                 RegistrationRules.nationalIdProblem(p.nationalId)?.let { add(it) }
-                if (p.gender == null) add(t("Choose the gender."))
+                if (p.gender == null) add(t("Choose your gender."))
                 RegistrationRules.dateProblem(p.dateOfBirth)?.let { add(it) }
-                if (p.educationLevel == null) add(t("Choose the education level."))
-                if (p.hasDisability == null) add(t("Answer the disability question."))
+                if (p.educationLevel == null) add(t("Choose your highest level of education."))
+                if (p.hasDisability == null) add(t("Say whether you live with a disability."))
             }
             val m = state.membership
             if (m.isMember == null) add(t("Say whether you are a member of an association."))
@@ -689,6 +682,17 @@ class RegistrationViewModel(private val container: AppContainer) : ViewModel() {
                 if (h.email.isBlank()) add("${label}${t("Enter the email. The invitation to sign in is sent there.")}")
                 if (h.access.isBlank()) add("${label}${t("Choose what they can record.")}")
                 if (h.sites.any { it >= state.sites.size }) add("${label}${t("Choose sites that exist.")}")
+            }
+            // The password is chosen on the review, as on the web.
+            if (!state.signedIn) {
+                val p = state.person
+                RegistrationRules.passwordProblem(p.password)?.let { add(it) }
+                // The password may not contain the person's name (as the design's rule states).
+                val name = listOf(p.firstName, p.lastName).map { it.trim().lowercase() }.filter { it.length >= 3 }
+                if (p.password.isNotEmpty() && name.any { p.password.lowercase().contains(it) }) {
+                    add(t("Your password must not contain your name."))
+                }
+                if (p.password != p.passwordAgain) add(t("The passwords do not match."))
             }
             if (!state.declaration) add(t("Confirm the declaration to submit."))
         }

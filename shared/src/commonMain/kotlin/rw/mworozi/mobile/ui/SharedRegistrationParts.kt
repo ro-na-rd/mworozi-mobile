@@ -147,7 +147,7 @@ internal fun RegSmallButton(text: String, onClick: () -> Unit, outlined: Boolean
 @Composable
 internal fun RegStepHeading(index: Int, total: Int, title: String, lead: String) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text("Step ${index + 1} of $total", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = RegBlue)
+        Text(if (index == total - 1) "Last step" else "Step ${index + 1} of $total", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = RegBlue)
         Text(title, fontSize = 24.sp, lineHeight = 30.sp, fontWeight = FontWeight.Bold, color = RegInk)
         Text(lead, fontSize = 14.sp, lineHeight = 20.sp, color = RegMuted)
     }
@@ -511,7 +511,7 @@ internal fun RegSecondaryButton(
     }
 }
 
-/** The bar under each step: the hint (first step) or Back, and the blue Next or "Save and send". */
+/** The bar under each step: the hint (first step) or Back, and the blue "Save and continue" or "Submit for approval". */
 @Composable
 internal fun RegBottomBar(first: Boolean, last: Boolean, busy: Boolean, onBack: () -> Unit, onNext: () -> Unit) {
     Column(Modifier.fillMaxWidth().background(Color.White)) {
@@ -530,7 +530,7 @@ internal fun RegBottomBar(first: Boolean, last: Boolean, busy: Boolean, onBack: 
                     }
                 }
             }
-            RegPrimaryButton(if (last) "Save and send" else "Next →", onNext, busy = busy)
+            RegPrimaryButton(if (last) "Submit for approval" else "Save and continue →", onNext, busy = busy)
         }
     }
 }

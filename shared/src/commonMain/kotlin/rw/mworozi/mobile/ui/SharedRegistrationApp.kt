@@ -65,6 +65,7 @@ import rw.mworozi.mobile.data.QueuedRegistrationItem
 import rw.mworozi.mobile.data.RegistrationOutboxSync
 import rw.mworozi.mobile.data.RegistrationQueueStatus
 import rw.mworozi.mobile.data.cached
+import rw.mworozi.mobile.domain.QuestionGroups
 import rw.mworozi.mobile.domain.RegistrationValidation
 import rw.mworozi.mobile.net.AdminAreaDto
 import rw.mworozi.mobile.net.AssociationDto
@@ -83,12 +84,48 @@ import rw.mworozi.mobile.platform.currentTimestampMillis
 import rw.mworozi.mobile.platform.newIdentifier
 import rw.mworozi.mobile.ui.theme.MworoziTheme
 
-/** The four steps, worded as the design and the Android app word them. */
-private enum class RegistrationStep(val title: String, val lead: String) {
-    ROLE("What do you do?", "Choose your category and your role in its value chain. This decides which questions we ask next."),
-    ABOUT("About you", "Membership and contact details"),
-    SITES("Farms or sites", "Location, GPS position and size"),
-    REVIEW("Review & submit", "Check answers, add helpers, send"),
+/** The four steps. Their titles and lines depend on the role, so they are in stepTitle and stepLead. */
+private enum class RegistrationStep { ROLE, ABOUT, SITES, REVIEW }
+
+/** What one farm is called: a farm, an apiary, or a business site (as the web's unitFor). */
+private data class SiteUnit(val one: String, val title: String, val many: String)
+
+private fun siteUnit(f: RegistrationForm): SiteUnit = when {
+    f.role != null && !f.isFarmer -> SiteUnit("site", "Site", "business sites")
+    f.isApiary -> SiteUnit("apiary", "Apiary", "apiaries")
+    else -> SiteUnit("farm", "Farm", "farms")
+}
+
+/** The step's title, as the web and the design word it. */
+private fun stepTitle(f: RegistrationForm): String = when (f.step) {
+    RegistrationStep.ROLE -> "What do you do?"
+    RegistrationStep.ABOUT -> "About you"
+    RegistrationStep.SITES -> if (f.role != null && !f.isFarmer) "Your business sites" else "Your ${siteUnit(f).many}"
+    RegistrationStep.REVIEW -> "Review and submit"
+}
+
+/** The line under the step title, as the web and the design word it. */
+private fun stepLead(f: RegistrationForm): String = when (f.step) {
+    RegistrationStep.ROLE -> "Choose your category and your role in its value chain. This decides which questions we ask next."
+    RegistrationStep.ABOUT ->
+        "Association members are approved by their national association. If you are not a member, RAB (Rwanda Agriculture and Animal Resources Development Board) approves your registration."
+    RegistrationStep.SITES -> "Add each ${siteUnit(f).one}: its location down to the village, then pin it on the map."
+    RegistrationStep.REVIEW -> "Check your answers. Nothing is sent until you press Submit for approval."
+}
+
+/** The name field of a farm card, as the web's placeNameLabel. */
+private fun placeNameLabel(f: RegistrationForm): String = when {
+    f.role == null || f.isFarmer -> if (f.isApiary) "Apiary name" else "Farm name"
+    else -> when (f.role?.code) {
+        "hatchery" -> "Hatchery name"
+        "feed" -> "Feed mill name"
+        "importer" -> "Company name"
+        "vet" -> "Practice or clinic name"
+        "breeder" -> "Farm or business name"
+        "slaughter" -> "Slaughterhouse name"
+        "processor" -> "Processing facility name"
+        else -> "Business name"
+    }
 }
 
 /** The village levels, from the top down. Each one is chosen from the list of the level above. */
@@ -209,6 +246,10 @@ private data class SubmittedSummary(
     val approver: String,
     val sent: Boolean,
     val reference: String?,
+    val isMember: Boolean = false,
+    val email: String = "",
+    val unitOne: String = "farm",
+    val unitMany: String = "farms",
 )
 
 /**
@@ -444,6 +485,10 @@ fun SharedRegistrationApp(
                     approver = approver,
                     sent = item?.status == RegistrationQueueStatus.SENT,
                     reference = item?.reference?.takeIf { it.isNotBlank() },
+                    isMember = member,
+                    email = f.email.trim(),
+                    unitOne = siteUnit(f).one,
+                    unitMany = siteUnit(f).many,
                 )
                 problems = emptyList()
             } catch (e: IllegalArgumentException) {
@@ -567,7 +612,7 @@ private fun ColumnScope.RegistrationSteps(
         Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll).padding(horizontal = 16.dp, vertical = 20.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        RegStepHeading(f.step.ordinal, RegistrationStep.entries.size, f.step.title, f.step.lead)
+        RegStepHeading(f.step.ordinal, RegistrationStep.entries.size, stepTitle(f), stepLead(f))
         RegProblems(problems)
         notice?.let { RegNotice(it) }
         // Each step slides in from the side it comes from (forward: right, back: left).
@@ -755,60 +800,9 @@ private fun OutboxCard(queued: List<QueuedRegistrationItem>, busy: Boolean, onSe
 
 @Composable
 private fun AboutStep(form: RegistrationForm, educationOptions: List<OptionDto>, onMember: (Boolean) -> Unit) {
+    // The order and wording of the web's About step and the design: membership, RDB, then the person.
     RegCard {
-        RegCardHeading("Your details", "Used to sign in and to follow your registration.")
-        RegField("First name", form.firstName, { form.firstName = it })
-        RegField("Last name", form.lastName, { form.lastName = it })
-        RegField(
-            "Phone (07…)",
-            form.phone,
-            { form.phone = it.filter { c -> c.isDigit() }.take(10) },
-            keyboard = KeyboardType.Phone,
-            placeholder = "0787358142",
-            supporting = "10 digits, e.g. 0787358142",
-        )
-        RegField("Email", form.email, { form.email = it.trim() }, keyboard = KeyboardType.Email, placeholder = "name@example.com")
-        RegField(
-            "Password (12+ characters, letters and a number)",
-            form.password,
-            { form.password = it },
-            password = true,
-            supporting = "Must not contain your name.",
-        )
-        RegField("Type it again", form.passwordAgain, { form.passwordAgain = it }, password = true)
-    }
-
-    if (form.isFarmer) {
-        RegCard {
-            RegCardHeading("Farmer details", "Required for farmers.")
-            RegField(
-                "National ID (16 digits)",
-                form.nationalId,
-                { form.nationalId = it.filter { c -> c.isDigit() }.take(16) },
-                keyboard = KeyboardType.Number,
-            )
-            Column {
-                RegLabel("Gender")
-                RegRadioRow(form.gender == "FEMALE", "Female") { form.gender = "FEMALE" }
-                RegRadioRow(form.gender == "MALE", "Male") { form.gender = "MALE" }
-            }
-            RegField("Date of birth (YYYY-MM-DD)", form.dateOfBirth, { form.dateOfBirth = it }, placeholder = "1990-05-14")
-            if (educationOptions.isEmpty()) {
-                RegField("Education level", form.educationLevel, { form.educationLevel = it })
-            } else {
-                Column {
-                    RegLabel("Education level")
-                    educationOptions.forEach { option ->
-                        RegRadioRow(form.educationLevel == option.value, option.label, option.hint) { form.educationLevel = option.value }
-                    }
-                }
-            }
-            RegYesNo("Do you have a disability?", form.hasDisability) { form.hasDisability = it }
-        }
-    }
-
-    RegCard {
-        RegCardHeading("Association", "Members are reviewed by their association. Others are reviewed by RAB.")
+        RegCardHeading("Association member?", "Of an association.")
         RegYesNo("Are you a member of an association?", form.isMember, onMember)
         if (form.isMember == true) {
             if (form.loadingAssociations && form.associations.isEmpty()) {
@@ -816,39 +810,119 @@ private fun AboutStep(form: RegistrationForm, educationOptions: List<OptionDto>,
             }
             if (form.associations.isNotEmpty()) {
                 Column {
-                    RegLabel("Your association")
+                    RegCardHeading("Your association", "It approves your registration.")
                     form.associations.forEach { item ->
                         RegRadioRow(form.association == item.code, item.name) { form.association = item.code }
                     }
                 }
             }
             RegField(
-                "Other association (optional, if not listed)",
+                "Association name (optional, if not listed)",
                 form.otherAssociation,
                 { form.otherAssociation = it },
+                placeholder = "e.g. Abahuzamugambi ba Gicumbi",
             )
             RegField(
                 "Member ID (optional)",
                 form.memberId,
                 { form.memberId = it },
                 placeholder = "e.g. RPFA-0412",
-                supporting = "On your association membership card.",
+                supporting = "On your membership card, if you have one.",
             )
         }
     }
 
     RegCard {
-        RegCardHeading("Business")
-        RegYesNo("Is your farm or business registered with RDB?", form.rdbRegistered) { form.rdbRegistered = it }
+        RegCardHeading("Registered with RDB?", "Rwanda Development Board.")
+        RegYesNo(
+            if (form.isFarmer) "Is your farm registered with RDB?" else "Is your business registered with RDB?",
+            form.rdbRegistered,
+        ) { form.rdbRegistered = it }
         if (form.rdbRegistered == true) {
             RegField(
-                "TIN (9 digits)",
+                "TIN",
                 form.tin,
                 { form.tin = it.filter { c -> c.isDigit() }.take(9) },
                 keyboard = KeyboardType.Number,
-                placeholder = "102345671",
-                supporting = "From your RDB registration.",
+                placeholder = "e.g. 102 345 671",
+                supporting = "9 digits, from your RDB registration.",
             )
+        }
+    }
+
+    RegCard {
+        if (form.isFarmer) {
+            RegField(
+                "National ID",
+                form.nationalId,
+                { form.nationalId = it.filter { c -> c.isDigit() }.take(16) },
+                keyboard = KeyboardType.Number,
+                placeholder = "1 1990 8 0123456 0 12",
+                supporting = "16 digits, as on your ID card.",
+            )
+        }
+        RegCardHeading("Full name")
+        RegField("Family name", form.lastName, { form.lastName = it }, placeholder = "e.g. Habimana")
+        RegField("Given name(s)", form.firstName, { form.firstName = it }, placeholder = "e.g. Eric")
+        if (form.isFarmer) {
+            RegYesNoChoice("Gender", listOf("FEMALE" to "Female", "MALE" to "Male"), form.gender) { form.gender = it }
+            RegField(
+                "Date of birth",
+                form.dateOfBirth,
+                { form.dateOfBirth = it },
+                placeholder = "YYYY-MM-DD",
+                supporting = "As on your national ID. You must be at least 16 years old.",
+            )
+            if (educationOptions.isEmpty()) {
+                RegField("Highest level of education", form.educationLevel, { form.educationLevel = it })
+            } else {
+                Column {
+                    RegLabel("Highest level of education")
+                    educationOptions.forEach { option ->
+                        RegRadioRow(form.educationLevel == option.value, option.label, option.hint) { form.educationLevel = option.value }
+                    }
+                }
+            }
+            RegCardHeading("Disability", "Used for inclusion statistics only.")
+            RegYesNo("Do you live with a disability?", form.hasDisability) { form.hasDisability = it }
+        }
+        RegField(
+            "Email",
+            form.email,
+            { form.email = it.trim() },
+            keyboard = KeyboardType.Email,
+            placeholder = "name@example.com",
+            supporting = "You sign in with it. Your sign-in codes and approval come here.",
+        )
+        RegField(
+            "Phone number",
+            form.phone,
+            { form.phone = it.filter { c -> c.isDigit() }.take(10) },
+            keyboard = KeyboardType.Phone,
+            placeholder = "07X XXX XXXX",
+        )
+    }
+}
+
+/** Two or more side-by-side choices, as the web's toggle buttons (Female / Male). */
+@Composable
+private fun RegYesNoChoice(label: String, options: List<Pair<String, String>>, value: String?, onChange: (String) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        RegLabel(label)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            options.forEach { (code, text) ->
+                val on = value == code
+                val shape = RoundedCornerShape(8.dp)
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .background(if (on) RegBlue.copy(alpha = 0.08f) else Color.White, shape)
+                        .border(if (on) 2.dp else 1.dp, if (on) RegBlue else RegLine, shape)
+                        .toggleable(value = on, role = Role.RadioButton) { onChange(code) }
+                        .padding(vertical = 10.dp),
+                    contentAlignment = Alignment.Center,
+                ) { Text(text, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = if (on) RegBlueText else RegInk) }
+            }
         }
     }
 }
@@ -927,7 +1001,7 @@ private fun SitesStep(form: RegistrationForm, api: MworoziHttpApi, store: KeyVal
         }
     }
     RegSecondaryButton(
-        if (form.isApiary) "+ Add another apiary" else "+ Add another site",
+        "+ Add another ${siteUnit(form).one}",
         { form.sites = form.sites + SiteDraft(newIdentifier()) },
         Modifier.fillMaxWidth(),
     )
@@ -967,11 +1041,7 @@ private fun SiteCard(
                 contentAlignment = Alignment.Center,
             ) { Text("${index + 1}", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = Color(0xFF3F3F46)) }
             Text(
-                when {
-                    form.sites.size > 1 -> "Site ${index + 1}"
-                    form.isApiary -> "Your apiary"
-                    else -> "Your farm or site"
-                },
+                site.name.ifBlank { "${siteUnit(form).title} ${index + 1}" },
                 fontSize = 15.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = RegInk,
@@ -981,18 +1051,18 @@ private fun SiteCard(
                 TextButton(onClick = onRemove) { Text("Remove", fontSize = 13.sp, color = RegError) }
             }
         }
-        RegField("Name", site.name, { v -> onChange { it.copy(name = v) } }, placeholder = if (form.isApiary) "e.g. Nyungwe apiary" else "e.g. Kigarama farm")
-        val upiGood = upiOk(site.upi)
         RegField(
-            "UPI (optional)",
-            site.upi,
-            { v -> onChange { it.copy(upi = v) } },
-            placeholder = "4/03/02/05/1187",
-            supporting = if (upiGood) "From the land title, if registered." else "A UPI looks like 4/03/02/05/1187.",
-            isError = !upiGood,
+            placeNameLabel(form),
+            site.name,
+            { v -> onChange { it.copy(name = v) } },
+            placeholder = when {
+                form.role != null && !form.isFarmer -> null
+                form.isApiary -> "e.g. Rwiri apiary"
+                else -> "e.g. Byumba Broiler Farm"
+            },
         )
 
-        RegCardHeading("Location", "Down to the village, then the GPS position.")
+        RegCardHeading("Location", "Down to the village, then pin it.")
         LEVELS.forEachIndexed { i, level ->
             val parent = LEVELS.getOrNull(i - 1)
             val enabled = parent == null || site.areas[parent] != null
@@ -1021,7 +1091,7 @@ private fun SiteCard(
                 placeholder = "30.061900",
             )
         }
-        Text("From a GPS device or a map app, in decimal degrees.", fontSize = 12.sp, color = RegMuted)
+        Text("Pin the exact spot to save its coordinates: from a GPS device or a map app, in decimal degrees.", fontSize = 12.sp, color = RegMuted)
         site.village?.centre?.let { centre ->
             RegSecondaryButton(
                 "Use the centre of ${site.village?.name}",
@@ -1059,12 +1129,24 @@ private fun SiteCard(
         regFarmSummary(form.category?.code, answers)?.let {
             Text(it, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = RegBlueText)
         }
+
+        val upiGood = upiOk(site.upi)
+        RegField(
+            "Land UPI (optional)",
+            site.upi,
+            { v -> onChange { it.copy(upi = v) } },
+            placeholder = "e.g. 4/03/02/05/1187",
+            supporting = if (upiGood) "From the land title, if registered." else "A UPI looks like 4/03/02/05/1187.",
+            isError = !upiGood,
+        )
     }
 }
 
 @Composable
 private fun QuestionInput(question: QuestionDto, value: String, onValue: (String) -> Unit) {
-    val label = if (question.required) question.label else "${question.label} (optional)"
+    // A grouped question carries its group, as the design and the web show it ("Layers · Number of poultry houses").
+    val base = rw.mworozi.mobile.domain.QuestionGroups.fullLabel(question)
+    val label = if (question.required) base else "$base (optional)"
     val options = question.options.orEmpty()
     when {
         question.type == "choice" && options.isNotEmpty() -> Column {
@@ -1112,23 +1194,29 @@ private fun QuestionInput(question: QuestionDto, value: String, onValue: (String
 
 @Composable
 private fun ReviewStep(form: RegistrationForm, educationOptions: List<OptionDto>, onGoTo: (RegistrationStep) -> Unit) {
+    val yesNo: (Boolean?) -> String = { when (it) { true -> "Yes"; false -> "No"; null -> "—" } }
+    val associationName = form.associations.firstOrNull { it.code == form.association }?.name
+        ?: form.otherAssociation.trim().ifBlank { null }
+    val approver = when (form.isMember) {
+        true -> associationName ?: "your association"
+        false -> "RAB"
+        null -> "—"
+    }
     ReviewSection(
         "Category and role",
         onEdit = { onGoTo(RegistrationStep.ROLE) },
         rows = listOf(
             "Category" to form.category?.name.orEmpty(),
             "Role" to form.role?.title.orEmpty(),
+            "Approved by" to approver,
         ),
     )
 
-    val yesNo: (Boolean?) -> String = { if (it == true) "Yes" else "No" }
     ReviewSection(
         "About you",
         onEdit = { onGoTo(RegistrationStep.ABOUT) },
         rows = buildList {
-            add("Name" to form.fullName)
-            add("Phone" to form.phone)
-            add("Email" to form.email)
+            add("Name" to listOf(form.lastName.trim(), form.firstName.trim()).filter { it.isNotEmpty() }.joinToString(" "))
             if (form.isFarmer) {
                 add("National ID" to form.nationalId)
                 add("Gender" to form.gender.orEmpty().lowercase().replaceFirstChar { it.uppercase() })
@@ -1136,43 +1224,58 @@ private fun ReviewStep(form: RegistrationForm, educationOptions: List<OptionDto>
                 add("Education" to (educationOptions.firstOrNull { it.value == form.educationLevel }?.label ?: form.educationLevel))
                 add("Disability" to yesNo(form.hasDisability))
             }
+            add("Phone" to form.phone)
+            add("Email" to form.email)
             add(
                 "Association" to if (form.isMember == true) {
-                    form.associations.firstOrNull { it.code == form.association }?.name
-                        ?: form.otherAssociation.ifBlank { form.association }
+                    listOfNotNull(associationName, form.memberId.trim().ifBlank { null }?.let { "member $it" }).joinToString(" · ")
                 } else {
-                    "Not a member"
+                    yesNo(form.isMember)
                 },
             )
-            if (form.isMember == true && form.memberId.isNotBlank()) add("Member ID" to form.memberId)
-            add("Registered with RDB" to if (form.rdbRegistered == true) "Yes · TIN ${form.tin}" else "No")
+            add("RDB registration" to if (form.rdbRegistered == true) "Yes · TIN ${form.tin}" else yesNo(form.rdbRegistered))
         },
     )
 
-    ReviewSection(
-        if (form.isApiary) "Apiaries" else "Farms or sites",
-        onEdit = { onGoTo(RegistrationStep.SITES) },
-        rows = form.sites.mapIndexed { i, site ->
-            val where = LEVELS.mapNotNull { site.areas[it]?.name }.reversed().joinToString(", ")
-            val answers = answerElements(form.questions, site.answers)
-            val details = listOfNotNull(
-                where.ifBlank { null },
-                if (site.latitude.isNotBlank() && site.longitude.isNotBlank()) "GPS ${site.latitude}, ${site.longitude}" else null,
-                site.upi.trim().ifBlank { null }?.let { "UPI $it" },
-                regFarmSummary(form.category?.code, answers),
-            ).joinToString("\n")
-            "${i + 1}. ${site.name.ifBlank { "Site ${i + 1}" }}" to details
-        },
-    )
+    val unit = siteUnit(form)
+    form.sites.forEachIndexed { i, site ->
+        val answers = answerElements(form.questions, site.answers)
+        ReviewSection(
+            site.name.ifBlank { "${unit.title} ${i + 1}" },
+            onEdit = { onGoTo(RegistrationStep.SITES) },
+            rows = buildList {
+                val area = { level: String -> site.areas[level]?.name }
+                add(
+                    "Location" to listOfNotNull(area("VILLAGE"), area("CELL"), area("SECTOR"), area("DISTRICT")?.let { "$it District" })
+                        .joinToString(", "),
+                )
+                add("GPS" to if (site.latitude.isNotBlank() && site.longitude.isNotBlank()) "${site.latitude}, ${site.longitude}" else "")
+                form.questions.filter { RegistrationValidation.isAsked(it, answers) }.forEach { q ->
+                    add(QuestionGroups.fullLabel(q) to QuestionGroups.answerText(q, answers[q.key]))
+                }
+                add("Land UPI" to site.upi.trim())
+            },
+        )
+    }
 
     if (form.supportsDataManagers) DataManagers(form)
 
-    Text(
-        "This is saved on this phone first. It is sent as soon as there is a connection, so you can finish here even without network.",
-        fontSize = 12.sp,
-        lineHeight = 16.sp,
-        color = RegMuted,
-    )
+    // The password is chosen here, as on the web: with the email, it is how the person signs in.
+    RegCard {
+        RegCardHeading(
+            "Choose a password",
+            "Sign in with ${form.email.trim().ifBlank { "your email" }} and this password to follow your registration while it is reviewed, and to use mworozi once it is approved.",
+        )
+        RegField(
+            "Password",
+            form.password,
+            { form.password = it },
+            password = true,
+            supporting = "At least 12 characters, with letters and a number. Does not contain your name.",
+        )
+        RegField("Type it again", form.passwordAgain, { form.passwordAgain = it }, password = true)
+    }
+
     val declarationShape = RoundedCornerShape(10.dp)
     Row(
         Modifier
@@ -1185,22 +1288,28 @@ private fun ReviewStep(form: RegistrationForm, educationOptions: List<OptionDto>
     ) {
         Checkbox(checked = form.declaration, onCheckedChange = null, colors = CheckboxDefaults.colors(checkedColor = RegBlue))
         Text(
-            "I confirm this information is correct, and agree that it is processed under mworozi's privacy notice to deliver services to me.",
+            "I confirm this information is correct, and agree that it is processed under mworozi’s privacy notice to deliver services to me.",
             fontSize = 13.sp,
             lineHeight = 18.sp,
             color = Color(0xFF3F3F46),
             modifier = Modifier.padding(start = 10.dp),
         )
     }
+    Text(
+        "Saved on this phone first, and sent as soon as there is a connection.",
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+        color = RegMuted,
+    )
 }
 
-/** One block of the review: a title with Edit, then each answer under its name. */
+/** One block of the review: a title with Change, then each answer under its name. */
 @Composable
 private fun ReviewSection(title: String, onEdit: () -> Unit, rows: List<Pair<String, String>>) {
     RegCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = RegInk, modifier = Modifier.weight(1f))
-            TextButton(onClick = onEdit) { Text("Edit", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = RegBlue) }
+            TextButton(onClick = onEdit) { Text("Change", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = RegBlue) }
         }
         rows.forEach { (name, value) ->
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -1283,8 +1392,8 @@ private fun SubmittedPanel(summary: SubmittedSummary, modifier: Modifier, onSign
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("Registration submitted", fontSize = 24.sp, lineHeight = 30.sp, fontWeight = FontWeight.Bold, color = RegInk)
             Text(
-                if (summary.sent) "It has been sent. A copy is kept on this phone."
-                else "It is saved on this phone and sent as soon as there is a connection.",
+                "Thank you, ${summary.name.ifBlank { "farmer" }}. Your registration has been sent to ${summary.approver} for approval. " +
+                    if (summary.sent) "A copy is kept on this phone." else "It is saved on this phone and sent as soon as there is a connection.",
                 fontSize = 14.sp,
                 lineHeight = 20.sp,
                 color = RegMuted,
@@ -1297,28 +1406,36 @@ private fun SubmittedPanel(summary: SubmittedSummary, modifier: Modifier, onSign
                     Text(it, fontSize = 16.sp, fontWeight = FontWeight.Medium, color = RegInk)
                 }
             }
-            RegCardHeading(summary.name.ifBlank { "Your registration" })
-            Text("${summary.category} · ${summary.role}", fontSize = 13.sp, color = RegInk)
-            Text("Sites: ${summary.sites}", fontSize = 13.sp, color = RegInk)
             Text(
-                "Status: " + if (summary.sent) "Awaiting approval · ${summary.approver}" else "Waiting for a connection",
+                listOf(
+                    summary.name,
+                    summary.category,
+                    summary.role,
+                    "${summary.sites} ${if (summary.sites == 1) summary.unitOne else summary.unitMany}",
+                ).filter { it.isNotBlank() }.joinToString(" · "),
+                fontSize = 13.sp,
+                color = RegInk,
+            )
+            Text(
+                if (summary.sent) "Awaiting approval · ${if (summary.isMember) "association" else "RAB"}" else "Waiting for a connection",
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Medium,
                 color = if (summary.sent) RegBlueText else Color(0xFFB45309),
             )
         }
         RegCard {
-            RegCardHeading(
-                "Thank you" + if (summary.name.isNotBlank()) ", ${summary.name}." else ".",
-                "Your registration goes to ${summary.approver} for approval. You can sign in once it is approved.",
-            )
-        }
-        RegCard {
             RegCardHeading("What happens next")
             listOf(
-                "Registration submitted" to "Saved on this phone and sent when there is a connection.",
-                "Review" to "${summary.approver} reviews and approves it.",
-                "Sign in" to "Once approved, sign in with your email and password to see your farms.",
+                "Registration submitted" to "Today.",
+                if (summary.isMember) {
+                    "${summary.approver} reviews and approves" to
+                        "Your association checks your membership and your details. Usually within 3 working days."
+                } else {
+                    "RAB reviews and approves" to
+                        "You are not linked to an association, so a RAB officer approves you. They may call you about what you registered."
+                },
+                "Use mworozi" to
+                    "Sign in any time with ${summary.email.ifBlank { "your email" }} and the password you chose. Once approved, your details appear on your page.",
             ).forEachIndexed { index, (title, line) ->
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     RegTimelineDot(index + 1, done = index == 0)
@@ -1344,23 +1461,16 @@ private fun validate(step: RegistrationStep, f: RegistrationForm): List<String> 
     }
 
     RegistrationStep.ABOUT -> buildList {
-        if (f.firstName.isBlank()) add("Enter the first name.")
-        if (f.lastName.isBlank()) add("Enter the last name.")
-        RegistrationValidation.phoneProblem(f.phone)?.let(::add)
+        if (f.lastName.isBlank()) add("Enter your family name.")
+        if (f.firstName.isBlank()) add("Enter your given name.")
         RegistrationValidation.emailProblem(f.email)?.let(::add)
-        RegistrationValidation.passwordProblem(f.password)?.let(::add)
-        // The password may not contain the person's name (as the design's rule states).
-        val names = listOf(f.firstName, f.lastName).map { it.trim().lowercase() }.filter { it.length >= 3 }
-        if (f.password.isNotEmpty() && names.any { f.password.lowercase().contains(it) }) {
-            add("Your password must not contain your name.")
-        }
-        if (f.password != f.passwordAgain) add("The two passwords do not match.")
+        RegistrationValidation.phoneProblem(f.phone)?.let(::add)
         if (f.isFarmer) {
             RegistrationValidation.nationalIdProblem(f.nationalId)?.let(::add)
-            if (f.gender == null) add("Choose the gender.")
+            if (f.gender == null) add("Choose your gender.")
             RegistrationValidation.dateProblem(f.dateOfBirth)?.let(::add)
-            if (f.educationLevel.isBlank()) add("Choose the education level.")
-            if (f.hasDisability == null) add("Answer the disability question.")
+            if (f.educationLevel.isBlank()) add("Choose your highest level of education.")
+            if (f.hasDisability == null) add("Say whether you live with a disability.")
         }
         if (f.isMember == null) add("Say whether you are a member of an association.")
         if (f.isMember == true && f.association.isBlank() && f.otherAssociation.isBlank()) {
@@ -1408,6 +1518,14 @@ private fun validate(step: RegistrationStep, f: RegistrationForm): List<String> 
                 if (h.sites.any { it >= f.sites.size }) add("${label}Choose sites that exist.")
             }
         }
+        // The password is chosen on the review, as on the web.
+        RegistrationValidation.passwordProblem(f.password)?.let(::add)
+        // The password may not contain the person's name (as the design's rule states).
+        val names = listOf(f.firstName, f.lastName).map { it.trim().lowercase() }.filter { it.length >= 3 }
+        if (f.password.isNotEmpty() && names.any { f.password.lowercase().contains(it) }) {
+            add("Your password must not contain your name.")
+        }
+        if (f.password != f.passwordAgain) add("The passwords do not match.")
         if (!f.declaration) add("Confirm the declaration to submit.")
     }
 }

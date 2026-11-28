@@ -16,7 +16,7 @@ object RegistrationValidation {
     fun normalizePhone(raw: String): String? = raw.filter { it.isDigit() }.takeIf { mobile.matches(it) }
 
     fun phoneProblem(raw: String): String? =
-        if (normalizePhone(raw) == null) "Enter the 10-digit mobile number, e.g. 0787358142." else null
+        if (normalizePhone(raw) == null) "Enter a 10-digit Rwandan mobile number starting 072, 073, 078 or 079." else null
 
     fun emailProblem(raw: String): String? =
         if (email.matches(raw.trim())) null else "Enter an email address like name@example.com."
@@ -53,7 +53,7 @@ object RegistrationValidation {
             when {
                 question.required && empty && question.key == "productions" -> "Select at least one production type."
                 question.required && empty && question.key == "hives" -> "Select at least one hive type."
-                question.required && empty -> "${question.label} is required."
+                question.required && empty -> "${QuestionGroups.fullLabel(question)} is required."
                 question.type == "number" && !empty && answer is JsonPrimitive &&
                     answer.content.replace(Regex("[\\s,]"), "").toLongOrNull() == null ->
                     "Enter a whole number, for example 120."

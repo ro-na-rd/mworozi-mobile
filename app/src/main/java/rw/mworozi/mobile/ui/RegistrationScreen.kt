@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -105,14 +106,14 @@ fun RegistrationScreen(viewModel: RegistrationViewModel, onFinished: () -> Unit)
                     if (state.step != Step.ROLE) {
                         TextButton(onClick = viewModel::back) { Text(t("Back"), fontSize = 13.sp, color = Muted) }
                     } else {
-                        Text(t("Fields are required unless marked optional."), fontSize = 12.sp, color = Muted)
+                        Text(t("Fields are required unless marked optional."), fontSize = 12.sp, color = Muted, modifier = Modifier.weight(1f))
                     }
                     PrimaryButton(
                         onClick = { if (state.step == Step.REVIEW) viewModel.submit() else viewModel.next() },
                         modifier = Modifier,
                     ) {
                         Text(
-                            if (state.step == Step.REVIEW) t("Save and send") else t("Next"),
+                            if (state.step == Step.REVIEW) t("Submit for approval") else t("Save and continue"),
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Medium,
                         )
@@ -135,19 +136,20 @@ fun RegistrationScreen(viewModel: RegistrationViewModel, onFinished: () -> Unit)
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    String.format(t("Step %1\$d of %2\$d"), state.step.ordinal + 1, Step.entries.size),
+                    if (state.step == Step.REVIEW) t("Last step")
+                    else String.format(t("Step %1\$d of %2\$d"), state.step.ordinal + 1, Step.entries.size),
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
                     color = BrandText,
                 )
                 Text(
-                    stepTitle(state.step),
+                    stepTitle(state),
                     fontSize = 20.sp,
                     lineHeight = 28.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onBackground,
                 )
-                Text(stepLead(state.step), fontSize = 13.sp, color = Muted)
+                Text(stepLead(state), fontSize = 13.sp, color = Muted)
             }
             if (state.problems.isNotEmpty()) {
                 FormCard {
@@ -223,7 +225,7 @@ private fun SubmittedPanel(state: RegistrationUiState, vm: RegistrationViewModel
         ) {
             Text("✓", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = SuccessText)
         }
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(
                 t("Registration submitted"),
                 fontSize = 20.sp,
@@ -231,36 +233,56 @@ private fun SubmittedPanel(state: RegistrationUiState, vm: RegistrationViewModel
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onBackground,
             )
-            Text(t("It is saved on this phone and sent as soon as there is a connection."), fontSize = 13.sp, color = Muted)
-        }
-        FormCard {
-            FormHeading(name.ifBlank { t("Another registration") })
-            Text("${state.category?.name.orEmpty()} · ${state.role?.title.orEmpty()}", fontSize = 13.sp)
-            Text("${t("Sites")}: ${state.sites.size}", fontSize = 13.sp)
-        }
-        // Who reviews it: the association for a verified member, RAB for everyone else.
-        val approverName = if (state.membership.isMember == true && state.membership.associationCode.isNotBlank()) {
-            state.associations.firstOrNull { it.code == state.membership.associationCode }?.name ?: t("your association")
-        } else {
-            "RAB"
-        }
-        FormCard {
-            FormHeading(
-                t("Thank you") + if (name.isNotBlank()) ", $name." else ".",
-                "${t("Your registration has been sent to")} $approverName ${t("for approval. You can sign in once it is approved.")}",
+            // Who reviews it: the association for a member, RAB for everyone else (as the web's Submitted page).
+            val isMember = state.membership.isMember == true
+            val approverName = if (isMember) {
+                state.associations.firstOrNull { it.code == state.membership.associationCode }?.name ?: t("your association")
+            } else {
+                "RAB"
+            }
+            Text(
+                tf("Thank you, %1\$s.", name.ifBlank { t("farmer") }) + " " +
+                    tf("Your registration has been sent to %1\$s for approval.", approverName) + " " +
+                    t("It is saved on this phone and sent as soon as there is a connection."),
+                fontSize = 13.sp,
+                color = Muted,
             )
-            Text("${t("Status")}: ${t("Awaiting approval")} · $approverName", fontSize = 13.sp, fontWeight = FontWeight.Medium)
-        }
-        FormCard {
-            FormHeading(t("What happens next"))
-            listOf(
-                t("Registration submitted, saved on this phone and sent when there is a connection."),
-                "$approverName ${t("reviews and approves it.")}",
-                t("Once approved, sign in with your email and password to see your farms."),
-            ).forEachIndexed { index, line ->
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("${index + 1}", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = BrandText)
-                    Text(line, fontSize = 13.sp)
+            FormCard {
+                val unit = siteUnit(state)
+                val count = state.sites.size
+                Text(
+                    listOf(name, state.category?.name.orEmpty(), state.role?.title.orEmpty(), "$count ${if (count == 1) unit.one else unit.many}")
+                        .filter { it.isNotBlank() }.joinToString(" · "),
+                    fontSize = 13.sp,
+                )
+                StatusChip(
+                    "${t("Awaiting approval")} · ${if (isMember) t("association") else "RAB"}",
+                    ChipTone.WAIT,
+                )
+            }
+            FormCard {
+                FormHeading(t("What happens next"))
+                listOf(
+                    t("Registration submitted") to t("Today."),
+                    if (isMember) {
+                        tf("%1\$s reviews and approves", approverName) to
+                            t("Your association checks your membership and your details. Usually within 3 working days.")
+                    } else {
+                        t("RAB reviews and approves") to
+                            t("You are not linked to an association, so a RAB officer approves you. They may call you about what you registered.")
+                    },
+                    t("Use mworozi") to tf(
+                        "Sign in any time with %1\$s and the password you chose. Once approved, your details appear on your page.",
+                        state.person.email.trim().ifEmpty { t("your email") },
+                    ),
+                ).forEachIndexed { index, (title, line) ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(if (index == 0) "✓" else "${index + 1}", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = BrandText)
+                        Column {
+                            Text(title, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                            Text(line, fontSize = 12.sp, color = Muted)
+                        }
+                    }
                 }
             }
         }
@@ -296,20 +318,52 @@ private fun RegistrationHeader() {
     }
 }
 
-/** The step's question, as the design words it. */
-private fun stepTitle(step: Step): String = when (step) {
-    Step.ROLE -> t("What do you do?")
-    Step.ABOUT -> t("About you")
-    Step.SITES -> t("Farms or sites")
-    Step.REVIEW -> t("Review & submit")
+/** What one farm is called: a farm, an apiary, or a business site (as the web's unitFor). */
+private data class SiteUnit(val one: String, val title: String, val many: String)
+
+private fun siteUnit(state: RegistrationUiState): SiteUnit = when {
+    state.role != null && !state.isFarmer -> SiteUnit(t("site"), t("Site"), t("business sites"))
+    state.category?.code == "apiculture" -> SiteUnit(t("apiary"), t("Apiary"), t("apiaries"))
+    else -> SiteUnit(t("farm"), t("Farm"), t("farms"))
 }
 
-/** One line under the step title, as the design words it. */
-private fun stepLead(step: Step): String = when (step) {
+/** The name field of a farm card, as the web's placeNameLabel. */
+private fun placeNameLabel(state: RegistrationUiState): String = when {
+    state.role == null || state.isFarmer -> if (state.category?.code == "apiculture") t("Apiary name") else t("Farm name")
+    else -> when (state.role.code) {
+        "hatchery" -> t("Hatchery name")
+        "feed" -> t("Feed mill name")
+        "importer" -> t("Company name")
+        "vet" -> t("Practice or clinic name")
+        "breeder" -> t("Farm or business name")
+        "slaughter" -> t("Slaughterhouse name")
+        "processor" -> t("Processing facility name")
+        else -> t("Business name")
+    }
+}
+
+private fun placeNamePlaceholder(state: RegistrationUiState): String? = when {
+    state.role != null && !state.isFarmer -> null
+    state.category?.code == "apiculture" -> t("e.g. Rwiri apiary")
+    else -> t("e.g. Byumba Broiler Farm")
+}
+
+/** The step's title, as the web and the design word it. */
+private fun stepTitle(state: RegistrationUiState): String = when (state.step) {
+    Step.ROLE -> t("What do you do?")
+    Step.ABOUT -> t("About you")
+    Step.SITES -> if (state.role != null && !state.isFarmer) t("Your business sites") else "${t("Your")} ${siteUnit(state).many}"
+    Step.REVIEW -> t("Review and submit")
+}
+
+/** The line under the step title, as the web and the design word it. */
+private fun stepLead(state: RegistrationUiState): String = when (state.step) {
     Step.ROLE -> t("Choose your category and your role in its value chain. This decides which questions we ask next.")
-    Step.ABOUT -> t("Membership and contact details")
-    Step.SITES -> t("Location, map pin and size")
-    Step.REVIEW -> t("Check answers, add helpers, send")
+    Step.ABOUT -> t(
+        "Association members are approved by their national association. If you are not a member, RAB (Rwanda Agriculture and Animal Resources Development Board) approves your registration.",
+    )
+    Step.SITES -> tf("Add each %1\$s: its location down to the village, then pin it on the map.", siteUnit(state).one)
+    Step.REVIEW -> t("Check your answers. Nothing is sent until you press Submit for approval.")
 }
 
 // ---- Step 1 ----
@@ -389,79 +443,83 @@ private fun AboutStep(state: RegistrationUiState, vm: RegistrationViewModel) {
     val p = state.person
     val m = state.membership
 
-    if (state.signedIn) {
-        FormCard {
-            Text(
-                t("You are signed in, so your name, phone, email and password are not asked again. Only the details below are needed."),
-                fontSize = 13.sp,
-            )
-        }
-    } else {
-        FormCard {
-            FormHeading(t("Your details"), t("Used to sign in and to follow your registration."))
-            Field(t("First name"), p.firstName) { v -> vm.updatePerson { it.copy(firstName = v) } }
-            Field(t("Last name"), p.lastName) { v -> vm.updatePerson { it.copy(lastName = v) } }
-            Field(t("Phone (07…)"), p.phone, keyboard = KeyboardType.Phone, supporting = t("10 digits, e.g. 0787358142")) { v ->
-                vm.updatePerson { it.copy(phone = v.filter { c -> c.isDigit() }.take(10)) }
-            }
-            Field(t("Email"), p.email, keyboard = KeyboardType.Email) { v -> vm.updatePerson { it.copy(email = v) } }
-            Field(
-                label = t("Password (12+ characters, letters and a number)"),
-                value = p.password,
-                password = true,
-            ) { v -> vm.updatePerson { it.copy(password = v) } }
-            Field(
-                label = t("Type it again"),
-                value = p.passwordAgain,
-                password = true,
-            ) { v -> vm.updatePerson { it.copy(passwordAgain = v) } }
-        }
-    }
-
-    if (state.isFarmer) {
-        FormCard {
-            FormHeading(t("Farmer details"), t("Required for farmers."))
-            Field(t("National ID (16 digits)"), p.nationalId, keyboard = KeyboardType.Number) { v ->
-                vm.updatePerson { it.copy(nationalId = v.filter { c -> c.isDigit() }.take(16)) }
-            }
-            Text(t("Gender"), style = MaterialTheme.typography.labelLarge)
-            RadioRow(selected = p.gender == "FEMALE", label = t("Female")) { vm.updatePerson { it.copy(gender = "FEMALE") } }
-            RadioRow(selected = p.gender == "MALE", label = t("Male")) { vm.updatePerson { it.copy(gender = "MALE") } }
-            Field(t("Date of birth (YYYY-MM-DD)"), p.dateOfBirth) { v -> vm.updatePerson { it.copy(dateOfBirth = v) } }
-            Text(t("Education level"), style = MaterialTheme.typography.labelLarge)
-            if (state.educationOptions.isEmpty()) Text(t("Loading…"), style = MaterialTheme.typography.bodySmall)
-            state.educationOptions.forEach { option ->
-                RadioRow(selected = p.educationLevel == option.value, label = option.label) {
-                    vm.updatePerson { it.copy(educationLevel = option.value) }
-                }
-            }
-            YesNo(t("Do you have a disability?"), p.hasDisability) { v -> vm.updatePerson { it.copy(hasDisability = v) } }
-        }
-    }
-
+    // The order and wording of the web's About step and the design: membership, RDB, then the person.
     FormCard {
-        FormHeading(t("Association"), t("Members are reviewed by their association. Others are reviewed by RAB."))
+        FormHeading(t("Association member?"), t("Of an association."))
         YesNo(t("Are you a member of an association?"), m.isMember) { v -> vm.updateMembership { it.copy(isMember = v) } }
         if (m.isMember == true) {
+            FormHeading(t("Your association"), t("It approves your registration."))
             if (state.associations.isEmpty()) Text(t("Loading…"), style = MaterialTheme.typography.bodySmall)
             state.associations.forEach { association ->
                 RadioRow(selected = m.associationCode == association.code, label = association.name) {
                     vm.updateMembership { it.copy(associationCode = association.code) }
                 }
             }
-            Field(t("Member ID (optional)"), m.memberId) { v -> vm.updateMembership { it.copy(memberId = v) } }
+            Field(
+                t("Member ID (optional)"),
+                m.memberId,
+                supporting = t("On your membership card, if you have one."),
+            ) { v -> vm.updateMembership { it.copy(memberId = v) } }
             if (m.memberId.isNotBlank()) MemberCheck(state, vm)
         }
     }
 
     FormCard {
-        FormHeading(t("Business"))
-        YesNo(t("Is your farm or business registered with RDB?"), m.rdbRegistered) { v ->
-            vm.updateMembership { it.copy(rdbRegistered = v) }
-        }
+        FormHeading(t("Registered with RDB?"), t("Rwanda Development Board."))
+        YesNo(
+            if (state.isFarmer) t("Is your farm registered with RDB?") else t("Is your business registered with RDB?"),
+            m.rdbRegistered,
+        ) { v -> vm.updateMembership { it.copy(rdbRegistered = v) } }
         if (m.rdbRegistered == true) {
-            Field(t("TIN (9 digits)"), m.tin, keyboard = KeyboardType.Number) { v ->
+            Field(t("TIN"), m.tin, keyboard = KeyboardType.Number, supporting = t("9 digits, from your RDB registration.")) { v ->
                 vm.updateMembership { it.copy(tin = v.filter { c -> c.isDigit() }.take(9)) }
+            }
+        }
+    }
+
+    FormCard {
+        if (state.isFarmer) {
+            Field(t("National ID"), p.nationalId, keyboard = KeyboardType.Number, supporting = t("16 digits, as on your ID card.")) { v ->
+                vm.updatePerson { it.copy(nationalId = v.filter { c -> c.isDigit() }.take(16)) }
+            }
+        }
+        if (state.signedIn) {
+            FormHeading(t("You"), t("Your name, phone and email come from your account."))
+        } else {
+            FormHeading(t("Full name"))
+            Field(t("Family name"), p.lastName) { v -> vm.updatePerson { it.copy(lastName = v) } }
+            Field(t("Given name(s)"), p.firstName) { v -> vm.updatePerson { it.copy(firstName = v) } }
+        }
+        if (state.isFarmer) {
+            Text(t("Gender"), style = MaterialTheme.typography.labelLarge)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = p.gender == "FEMALE", onClick = { vm.updatePerson { it.copy(gender = "FEMALE") } }, label = { Text(t("Female")) })
+                FilterChip(selected = p.gender == "MALE", onClick = { vm.updatePerson { it.copy(gender = "MALE") } }, label = { Text(t("Male")) })
+            }
+            Field(
+                t("Date of birth"),
+                p.dateOfBirth,
+                supporting = t("As on your national ID. You must be at least 16 years old.") + " (YYYY-MM-DD)",
+            ) { v -> vm.updatePerson { it.copy(dateOfBirth = v) } }
+            Text(t("Highest level of education"), style = MaterialTheme.typography.labelLarge)
+            if (state.educationOptions.isEmpty()) Text(t("Loading…"), style = MaterialTheme.typography.bodySmall)
+            state.educationOptions.forEach { option ->
+                RadioRow(selected = p.educationLevel == option.value, label = option.label) {
+                    vm.updatePerson { it.copy(educationLevel = option.value) }
+                }
+            }
+            FormHeading(t("Disability"), t("Used for inclusion statistics only."))
+            YesNo(t("Do you live with a disability?"), p.hasDisability) { v -> vm.updatePerson { it.copy(hasDisability = v) } }
+        }
+        if (!state.signedIn) {
+            Field(
+                t("Email"),
+                p.email,
+                keyboard = KeyboardType.Email,
+                supporting = t("You sign in with it. Your sign-in codes and approval come here."),
+            ) { v -> vm.updatePerson { it.copy(email = v) } }
+            Field(t("Phone number"), p.phone, keyboard = KeyboardType.Phone, supporting = "07X XXX XXXX") { v ->
+                vm.updatePerson { it.copy(phone = v.filter { c -> c.isDigit() }.take(10)) }
             }
         }
     }
@@ -493,17 +551,27 @@ private fun SitesStep(state: RegistrationUiState, vm: RegistrationViewModel) {
 
     state.sites.forEachIndexed { index, site ->
         FormCard {
-            // Beekeepers register apiaries; everyone else registers a farm or site.
-            val siteWord = if (state.category?.code == "apiculture") t("Your apiary") else t("Your farm or site")
-            FormHeading(if (state.sites.size > 1) tf("Site %1\$d", index + 1) else siteWord)
-            Field(t("Name"), site.name) { v -> vm.updateSite(index) { it.copy(name = v) } }
-            // The land title number, as the land registry writes it: 4/03/02/05/1187.
-            val upiOk = RegistrationRules.upiOk(site.upi)
-            Field(
-                t("UPI (optional)"),
-                site.upi,
-                supporting = if (upiOk) t("From the land title, if registered.") else t("A UPI looks like 4/03/02/05/1187."),
-            ) { v -> vm.updateSite(index) { it.copy(upi = v) } }
+            // As the web's farm card: its number and name, the name, the location and pin, the questions, the UPI.
+            val unit = siteUnit(state)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "${index + 1}",
+                    fontSize = 12.sp,
+                    color = Muted,
+                    modifier = Modifier
+                        .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(4.dp))
+                        .padding(horizontal = 6.dp, vertical = 1.dp),
+                )
+                Spacer(Modifier.width(10.dp))
+                Text(site.name.ifBlank { "${unit.title} ${index + 1}" }, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            }
+            Field(placeNameLabel(state), site.name, supporting = placeNamePlaceholder(state)) { v ->
+                vm.updateSite(index) { it.copy(name = v) }
+            }
+
+            FormHeading(t("Location"), t("Down to the village, then pin it."))
+            // The village is chosen level by level, as on the web. A GPS pin fills these selects too.
+            VillageSelects(index, site, state.problems, vm)
 
             SecondaryButton(
                 onClick = {
@@ -519,12 +587,14 @@ private fun SitesStep(state: RegistrationUiState, vm: RegistrationViewModel) {
             SecondaryButton(
                 onClick = { vm.openMap(index) },
                 enabled = site.village != null || site.latitude != null,
-            ) { Text(t("Pin on the map"), fontSize = 14.sp) }
+            ) { Text(t("Pin on map"), fontSize = 14.sp) }
 
             val lat = site.latitude
             val lng = site.longitude
             if (lat != null && lng != null) {
                 Text("GPS: ${"%.5f".format(lat)}, ${"%.5f".format(lng)}", fontSize = 12.sp, color = Muted)
+            } else {
+                Text(t("Pin the exact spot to save its coordinates."), fontSize = 12.sp, color = Muted)
             }
             Text(
                 when {
@@ -536,8 +606,6 @@ private fun SitesStep(state: RegistrationUiState, vm: RegistrationViewModel) {
                 color = Muted,
             )
 
-            // The village is chosen level by level, as on the web. A GPS pin fills these selects too.
-            VillageSelects(index, site, state.problems, vm)
 
             state.questions
                 .filter { RegistrationRules.isAsked(it, site.answers) }
@@ -577,13 +645,25 @@ private fun SitesStep(state: RegistrationUiState, vm: RegistrationViewModel) {
                 Text(summary, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = BrandText)
             }
 
+            // The land title number, as the land registry writes it: 4/03/02/05/1187.
+            val upiOk = RegistrationRules.upiOk(site.upi)
+            Field(
+                t("Land UPI (optional)"),
+                site.upi,
+                supporting = if (upiOk) t("From the land title, if registered.") else t("A UPI looks like 4/03/02/05/1187."),
+            ) { v -> vm.updateSite(index) { it.copy(upi = v) } }
+
             if (state.sites.size > 1) {
-                TextButton(onClick = { vm.removeSite(index) }) { Text("Remove this site") }
+                TextButton(onClick = { vm.removeSite(index) }) {
+                    Text("${t("Remove")} ${site.name.ifBlank { "${unit.title} ${index + 1}" }}")
+                }
             }
         }
     }
 
-    SecondaryButton(onClick = vm::addSite, modifier = Modifier.fillMaxWidth()) { Text(t("Add another site"), fontSize = 14.sp) }
+    SecondaryButton(onClick = vm::addSite, modifier = Modifier.fillMaxWidth()) {
+        Text("+ ${t("Add another")} ${siteUnit(state).one}", fontSize = 14.sp)
+    }
 
     val mapSite = state.mapSite
     if (mapSite != null && mapSite in state.sites.indices) {
@@ -607,7 +687,9 @@ private fun SitesStep(state: RegistrationUiState, vm: RegistrationViewModel) {
 
 @Composable
 private fun QuestionField(question: QuestionDto, answer: JsonElement?, onChange: (JsonElement?) -> Unit) {
-    val label = if (question.required) "${question.label} *" else question.label
+    // A grouped question carries its group, as the design and the web show it ("Layers · Number of poultry houses").
+    val base = rw.mworozi.mobile.domain.QuestionGroups.fullLabel(question) { t(it) }
+    val label = if (question.required) "$base *" else base
     when (question.type) {
         "number" -> {
             // "1,500" and "1 500" are the same whole number. Anything else is kept, and the box says what to type.
@@ -796,33 +878,62 @@ private fun AreaSelectDialog(state: RegistrationUiState, vm: RegistrationViewMod
 @Composable
 private fun ReviewStep(state: RegistrationUiState, vm: RegistrationViewModel) {
     val p = state.person
-    FormCard {
-        FormHeading(t("Your registration"), t("Tap a section to change it."))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            SecondaryButton(onClick = { vm.goTo(Step.ROLE) }) { Text(t("Category"), fontSize = 14.sp) }
-            SecondaryButton(onClick = { vm.goTo(Step.ABOUT) }) { Text(t("About you"), fontSize = 14.sp) }
-            SecondaryButton(onClick = { vm.goTo(Step.SITES) }) {
-                Text(if (state.category?.code == "apiculture") t("Apiaries") else t("Farms"), fontSize = 14.sp)
-            }
-        }
+    val m = state.membership
+    val unit = siteUnit(state)
+    fun dash(value: String?) = value?.trim()?.takeIf { it.isNotEmpty() } ?: "—"
+    fun yesNo(value: Boolean?) = when (value) { true -> t("Yes"); false -> t("No"); null -> "—" }
+    val associationName = state.associations.firstOrNull { it.code == m.associationCode }?.name
+    val approver = if (m.isMember == true) associationName ?: t("your association") else "RAB"
+
+    // As the web's review: one card per part, each with Change.
+    ReviewCard(t("Category and role"), onChange = { vm.goTo(Step.ROLE) }) {
+        DetailRow(t("Category"), dash(state.category?.name))
+        DetailRow(t("Role"), dash(state.role?.title))
+        DetailRow(t("Approved by"), if (m.isMember != null) approver else "—")
     }
-    FormCard {
-        FormHeading(t("Check the details"))
-        if (!state.signedIn) {
-            Text(tf("Name: %1\$s %2\$s", p.firstName, p.lastName), fontSize = 13.sp)
-            Text(tf("Phone: %1\$s", p.phone), fontSize = 13.sp)
+    ReviewCard(t("About you"), onChange = { vm.goTo(Step.ABOUT) }) {
+        if (!state.signedIn) DetailRow(t("Name"), dash(listOf(p.lastName, p.firstName).filter { it.isNotBlank() }.joinToString(" ")))
+        if (state.isFarmer) {
+            DetailRow(t("National ID"), dash(p.nationalId))
+            DetailRow(t("Gender"), when (p.gender) { "FEMALE" -> t("Female"); "MALE" -> t("Male"); else -> "—" })
+            DetailRow(t("Date of birth"), dash(p.dateOfBirth))
+            DetailRow(t("Education"), dash(state.educationOptions.firstOrNull { it.value == p.educationLevel }?.label))
+            DetailRow(t("Disability"), yesNo(p.hasDisability))
         }
-        Text(tf("Category and role: %1\$s · %2\$s", state.category?.name.orEmpty(), state.role?.title.orEmpty()), fontSize = 13.sp)
-        Text(tf("Sites: %1\$d", state.sites.size), fontSize = 13.sp)
-        // Each farm's numbers, with their labels, so the farmer can check them before sending.
-        state.sites.forEachIndexed { i, site ->
-            farmSummary(state.category?.code, site.answers)?.let { summary ->
-                Text(
-                    (if (state.sites.size > 1) tf("Site %1\$d: ", i + 1) else "") + summary,
-                    fontSize = 13.sp,
-                    color = Muted,
+        if (!state.signedIn) {
+            DetailRow(t("Phone"), dash(p.phone))
+            DetailRow(t("Email"), dash(p.email))
+        }
+        DetailRow(
+            t("Association"),
+            if (m.isMember == true) {
+                listOfNotNull(associationName, m.memberId.trim().takeIf { it.isNotEmpty() }?.let { "${t("member")} $it" })
+                    .joinToString(" · ").ifEmpty { "—" }
+            } else yesNo(m.isMember),
+        )
+        DetailRow(t("RDB registration"), if (m.rdbRegistered == true) "${t("Yes")} · TIN ${m.tin}" else yesNo(m.rdbRegistered))
+    }
+    state.sites.forEachIndexed { i, site ->
+        ReviewCard(site.name.ifBlank { "${unit.title} ${i + 1}" }, onChange = { vm.goTo(Step.SITES) }) {
+            val area = { level: String -> site.areas[level]?.name }
+            DetailRow(
+                t("Location"),
+                dash(
+                    listOfNotNull(area("VILLAGE"), area("CELL"), area("SECTOR"), area("DISTRICT")?.let { "$it ${t("District")}" })
+                        .joinToString(", "),
+                ),
+            )
+            DetailRow(
+                "GPS",
+                if (site.latitude != null && site.longitude != null) "%.5f, %.5f".format(site.latitude, site.longitude) else "—",
+            )
+            state.questions.filter { RegistrationRules.isAsked(it, site.answers) }.forEach { q ->
+                DetailRow(
+                    rw.mworozi.mobile.domain.QuestionGroups.fullLabel(q) { t(it) },
+                    rw.mworozi.mobile.domain.QuestionGroups.answerText(q, site.answers[q.key]),
                 )
             }
+            DetailRow(t("Land UPI"), dash(site.upi))
         }
     }
 
@@ -871,19 +982,65 @@ private fun ReviewStep(state: RegistrationUiState, vm: RegistrationViewModel) {
         SecondaryButton(onClick = vm::addHelper, modifier = Modifier.fillMaxWidth()) { Text(t("Add a data manager"), fontSize = 14.sp) }
     }
 
-    Text(
-        t("This is saved on this phone first. It is sent as soon as there is a connection, ") +
-            "so you can finish here even without network.",
-        fontSize = 12.sp,
-        color = Muted,
-    )
-    SecondaryButton(onClick = vm::saveForLater, modifier = Modifier.fillMaxWidth()) { Text(t("Save for later"), fontSize = 14.sp) }
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    // The password is chosen here, as on the web: with the email, it is how the person signs in.
+    if (!state.signedIn) {
+        FormCard {
+            FormHeading(
+                t("Choose a password"),
+                tf(
+                    "Sign in with %1\$s and this password to follow your registration while it is reviewed, and to use mworozi once it is approved.",
+                    p.email.trim().ifEmpty { t("your email") },
+                ),
+            )
+            Field(
+                label = t("Password"),
+                value = p.password,
+                password = true,
+                supporting = t("At least 12 characters, with letters and a number. Does not contain your name."),
+            ) { v -> vm.updatePerson { it.copy(password = v) } }
+            Field(label = t("Type it again"), value = p.passwordAgain, password = true) { v ->
+                vm.updatePerson { it.copy(passwordAgain = v) }
+            }
+        }
+    }
+
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(10.dp))
+            .clickable { vm.setDeclaration(!state.declaration) }
+            .padding(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Checkbox(checked = state.declaration, onCheckedChange = { vm.setDeclaration(it) })
         Text(
-            "I confirm this information is correct, and agree that it is processed under mworozi's privacy notice to deliver services to me.",
+            "I confirm this information is correct, and agree that it is processed under mworozi’s privacy notice to deliver services to me.",
             fontSize = 13.sp,
         )
+    }
+    Text(t("Saved on this phone first, and sent as soon as there is a connection."), fontSize = 12.sp, color = Muted)
+    SecondaryButton(onClick = vm::saveForLater, modifier = Modifier.fillMaxWidth()) { Text(t("Save and finish later"), fontSize = 14.sp) }
+}
+
+/** One part of the review, as the web's ReviewCard: a title with Change, then label and value rows. */
+@Composable
+private fun ReviewCard(title: String, onChange: () -> Unit, content: @Composable () -> Unit) {
+    SectionCard {
+        Column(Modifier.padding(4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                TextButton(onClick = onChange) { Text(t("Change"), fontSize = 13.sp, color = BrandText) }
+            }
+            content()
+        }
+    }
+}
+
+@Composable
+private fun DetailRow(label: String, value: String) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(label, fontSize = 13.sp, color = Muted, modifier = Modifier.weight(0.45f))
+        Text(value, fontSize = 13.sp, modifier = Modifier.weight(0.55f))
     }
 }
 
