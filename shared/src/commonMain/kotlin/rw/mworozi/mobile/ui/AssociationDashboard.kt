@@ -175,7 +175,7 @@ fun AssociationDashboardScreen(
                 Panel(t("Anchor farmers"), t("Experienced members chosen by the association to support other members in their area.")) {
                     val anchors = state.anchors
                     when {
-                        anchors == null -> Muted(t("Connect to the internet to see the anchor farmers."))
+                        anchors == null -> Muted(t("The anchor farmers could not be loaded. Tap Refresh to try again."))
                         anchors.isEmpty() -> Muted(t("No anchor farmers yet. Add one from your members."))
                         else -> anchors.forEach { AnchorRow(it) }
                     }
