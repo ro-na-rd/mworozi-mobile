@@ -156,8 +156,20 @@ interface MworoziApi {
     ): AssociationOverviewDto
 
     /** One list of the association's operations, e.g. broilers, slaughterhouses or beekeepers (an overview tile's page). */
+    /** The association's anchor farmers. */
+    @GET("admin/association/anchors")
+    suspend fun associationAnchors(@Query("association") association: String? = null): List<AnchorFarmerDto>
+
     @GET("admin/association/sectors/{kind}")
     suspend fun sectorPage(@Path("kind") kind: String, @Query("association") association: String? = null): SectorPageDto
+
+    /** The system administrator's dashboard, as on the web: administrators, what needs attention, the platform. */
+    @GET("admin/platform")
+    suspend fun platform(): PlatformOverviewDto
+
+    /** The national organisations (RAB, MINAGRI…), for system administrators. */
+    @GET("admin/organisations")
+    suspend fun organisations(): List<OrganisationRowDto>
 
     /** Every association on the platform (system administrators). */
     @GET("admin/associations")

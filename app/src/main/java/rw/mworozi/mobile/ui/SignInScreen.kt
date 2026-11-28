@@ -84,23 +84,8 @@ fun SignInScreen(
                 contentDescription = "Republic of Rwanda · Mworozi Farmer Association",
                 modifier = Modifier.height(28.dp),
             )
-            // The language as the design shows it: a bordered box with the flag, the name and a chevron.
-            OutlinedButton(
-                onClick = { Strings.select(context, if (language == "en") "rw" else "en") },
-                shape = RoundedCornerShape(8.dp),
-                border = BorderStroke(1.dp, Color(0xFFE4E4E7)),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-            ) {
-                LanguageFlag(language)
-                Text(
-                    if (language == "en") "English" else "Kinyarwanda",
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    modifier = Modifier.padding(start = 6.dp, end = 4.dp),
-                )
-                Icon(Icons.Filled.KeyboardArrowDown, contentDescription = null, tint = Color(0xFF71717A), modifier = Modifier.size(18.dp))
-            }
+            // The language as the design shows it: the flag, the name and a chevron, opening a Language menu.
+            rw.mworozi.mobile.ui.LanguageMenu(language) { Strings.select(context, it) }
         }
 
         Column(

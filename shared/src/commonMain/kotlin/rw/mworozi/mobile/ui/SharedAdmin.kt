@@ -37,7 +37,7 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Text
+import rw.mworozi.mobile.i18n.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -75,7 +75,7 @@ import rw.mworozi.mobile.data.CachedValue
 import rw.mworozi.mobile.data.KeyValueStore
 import rw.mworozi.mobile.data.cached
 import rw.mworozi.mobile.net.AdminAssociationRowDto
-import rw.mworozi.mobile.net.AssociationFarmDto
+import rw.mworozi.mobile.net.AnchorFarmerDto
 import rw.mworozi.mobile.net.AssociationOverviewDto
 import rw.mworozi.mobile.net.AuthMeDto
 import rw.mworozi.mobile.net.AuthRoleDto
@@ -241,10 +241,13 @@ internal fun SharedAdminHome(
                 TAB_DASHBOARD -> {
                     val scope = openedScope
                     val list = openedList
+                    // An association administrator's home is their association's dashboard (design D3).
+                    val ownAssociation = me.adminRole == "ASSOCIATION_ADMIN"
+                    val ownScope = me.activeRoleId ?: "own"
                     when {
-                        scope != null && list != null -> SectorListScreen(
+                        (scope != null || ownAssociation) && list != null -> SectorListScreen(
                             context = context,
-                            scope = scope,
+                            scope = scope ?: ownScope,
                             kind = list.first,
                             title = list.second,
                             onBack = { openedList = null },
@@ -254,6 +257,12 @@ internal fun SharedAdminHome(
                             scope = scope,
                             onOpenList = { kind, title -> openedList = kind to title },
                             onBack = { openedScope = null; openedList = null },
+                        )
+                        ownAssociation -> AssociationWorkspace(
+                            context = context,
+                            scope = ownScope,
+                            onOpenList = { kind, title -> openedList = kind to title },
+                            onBack = null,
                         )
                         else -> DashboardScreen(
                             context = context,
@@ -532,75 +541,45 @@ private fun OwnRoleCard(role: AuthRoleDto, active: Boolean, busy: String?, onOpe
 
 // ---------- an association's workspace ----------
 
-/** An association's dashboard: membership, operations (each opens its list) and farms. */
+/**
+ * An association's dashboard, as the design's D3 and the web: the shared [AssociationDashboardScreen], with the
+ * overview and the anchor farmers loaded here and kept on the phone for offline use. [onBack] is null on an
+ * association administrator's own home.
+ */
 @Composable
 private fun AssociationWorkspace(
     context: AdminContext,
     scope: String,
     onOpenList: (kind: String, title: String) -> Unit,
-    onBack: () -> Unit,
+    onBack: (() -> Unit)?,
 ) {
     val viewing = scope.takeIf { it.startsWith(VIEW_PREFIX) }?.removePrefix(VIEW_PREFIX)
-    val overview = rememberAdminLoad(context, "admin.overview.$scope", AssociationOverviewDto.serializer()) {
-        context.api.associationOverview(viewing)
+    var months by remember { mutableStateOf(12) }
+    val overview = rememberAdminLoad(context, "admin.overview.$scope.$months", AssociationOverviewDto.serializer()) {
+        context.api.associationOverview(viewing, months)
     }
-    val state = overview.state
-    val d = state.value
-    AdminList {
-        item { BackButton(onBack) }
-        item {
-            ScreenTitle(
-                d?.association?.takeIf { it.isNotBlank() } ?: "Association",
-                d?.category?.let { sectorName(it) }?.takeIf { it.isNotBlank() },
-            )
-        }
-        if (viewing != null) item { ViewingNote() }
-        if (state.fromCache) item { SavedNote() }
-        if (state.notAllowed) item { MutedText("Your role cannot see this association.") }
-        if (d == null) {
-            item { LoadingOrMessage(state) }
-        } else {
-            val m = d.membership
-            item { SectionTitle("Membership") }
-            item {
-                TileGrid(
-                    listOf(
-                        "Members" to m.members.toString(),
-                        "Active" to "${m.active} (${m.activePct}%)",
-                        "New this quarter" to m.newThisQuarter.toString(),
-                        "Applicants" to m.applicants.toString(),
-                        "Waiting for activation" to m.pendingActivation.toString(),
-                    ),
-                )
-            }
-            val operations = d.operations.orEmpty()
-            if (operations.isNotEmpty()) {
-                item { SectionTitle("Operations") }
-                items(operations.chunked(2)) { pair ->
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        pair.forEach { op ->
-                            // "review" is the registrations queue (the Review tab), not one of the operations lists.
-                            val page = op.page?.takeIf { it.isNotBlank() && it != "review" }
-                            StatTile(
-                                label = op.label,
-                                value = op.value,
-                                sub = op.sub,
-                                action = if (page != null) "See the list ›" else null,
-                                onClick = page?.let { { onOpenList(it, op.label) } },
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-                        if (pair.size == 1) Box(Modifier.weight(1f))
-                    }
-                }
-            }
-            val farms = d.farms.orEmpty()
-            item { SectionTitle("Farms (${farms.size})") }
-            if (farms.isEmpty()) item { MutedText("No farms yet.") }
-            items(farms) { farm -> FarmCard(farm) }
-        }
-        item { RefreshButton(state.loading) { overview.refresh() } }
+    val anchors = rememberAdminLoad(context, "admin.anchors.$scope", ListSerializer(AnchorFarmerDto.serializer())) {
+        context.api.associationAnchors(viewing)
     }
+    val s = overview.state
+    AssociationDashboardScreen(
+        state = AssociationDashboardState(
+            data = s.value,
+            anchors = anchors.state.value,
+            loading = s.loading,
+            fromCache = s.fromCache,
+            message = if (s.notAllowed) "Your role cannot see this association." else s.message,
+        ),
+        months = months,
+        onMonths = { months = it },
+        onRefresh = {
+            overview.refresh()
+            anchors.refresh()
+        },
+        onOpenList = onOpenList,
+        onBack = onBack,
+        viewing = viewing != null,
+    )
 }
 
 /** One list of the association's operations (e.g. broilers, breeding farms, beekeepers): each row's columns. */
@@ -653,30 +632,6 @@ private fun SectorListScreen(
             page.foot?.takeIf { it.isNotBlank() }?.let { item { MutedText(it) } }
         }
         item { RefreshButton(state.loading) { sector.refresh() } }
-    }
-}
-
-@Composable
-private fun FarmCard(farm: AssociationFarmDto) {
-    AdminCard {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                farm.name.ifBlank { farm.code.orEmpty() },
-                fontSize = 16.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = AdminInk,
-                modifier = Modifier.weight(1f).padding(end = 8.dp),
-            )
-            farm.status?.takeIf { it.isNotBlank() }?.let { StatusChip(statusLabel(it), statusKind(it)) }
-        }
-        val place = listOfNotNull(farm.owner, farm.district, farm.sector).filter { it.isNotBlank() }.joinToString(" · ")
-        if (place.isNotBlank()) MutedText(place)
-        val detail = listOfNotNull(
-            farm.production,
-            farm.size,
-            farm.animals?.let { "$it ${farm.animalsUnit.orEmpty()}".trim() },
-        ).filter { it.isNotBlank() }.joinToString(" · ")
-        if (detail.isNotBlank()) Text(detail, fontSize = 14.sp, color = AdminInk)
     }
 }
 

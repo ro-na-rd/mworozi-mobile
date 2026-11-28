@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.serialization.json.Json
+import rw.mworozi.mobile.i18n.Lang
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
@@ -32,11 +33,14 @@ object Strings {
             }
         }
         language = context.getSharedPreferences("app", Context.MODE_PRIVATE).getString("language", "en") ?: "en"
+        // The shared screens (the association dashboard, …) follow the same choice.
+        Lang.follow(language)
     }
 
     fun select(context: Context, code: String) {
         context.getSharedPreferences("app", Context.MODE_PRIVATE).edit().putString("language", code).apply()
         language = code
+        Lang.follow(code)
     }
 
     /** The text in the chosen language. Anything without a translation stays in English. */

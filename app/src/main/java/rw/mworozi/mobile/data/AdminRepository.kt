@@ -78,14 +78,33 @@ class AdminRepository(
      * An association's dashboard, kept on the phone per [scope]: a role chosen with switch-role, or "view:<code>" for
      * a system administrator looking into [association], read-only.
      */
-    suspend fun loadAssociationOverview(scope: String, association: String? = null): Loaded<rw.mworozi.mobile.net.AssociationOverviewDto> =
-        load("admin:overview:$scope", rw.mworozi.mobile.net.AssociationOverviewDto.serializer()) {
-            api.associationOverview(association = association)
+    suspend fun loadAssociationOverview(
+        scope: String,
+        association: String? = null,
+        months: Int = 12,
+    ): Loaded<rw.mworozi.mobile.net.AssociationOverviewDto> =
+        load("admin:overview:$scope:$months", rw.mworozi.mobile.net.AssociationOverviewDto.serializer()) {
+            api.associationOverview(months = months, association = association)
         }
+
+    /** The association's anchor farmers, kept per scope. */
+    suspend fun loadAnchors(scope: String, association: String? = null): Loaded<List<rw.mworozi.mobile.net.AnchorFarmerDto>> =
+        load(
+            "admin:anchors:$scope",
+            kotlinx.serialization.builtins.ListSerializer(rw.mworozi.mobile.net.AnchorFarmerDto.serializer()),
+        ) { api.associationAnchors(association) }
 
     /** One list of an association's operations (an overview tile's page), kept per scope and list. */
     suspend fun loadSectorPage(scope: String, kind: String, association: String? = null): Loaded<rw.mworozi.mobile.net.SectorPageDto> =
         load("admin:sector:$scope:$kind", rw.mworozi.mobile.net.SectorPageDto.serializer()) { api.sectorPage(kind, association) }
+
+    /** The system administrator's dashboard (GET /admin/platform), kept on the phone. */
+    suspend fun loadPlatform(): Loaded<rw.mworozi.mobile.net.PlatformOverviewDto> =
+        load("admin:platform", rw.mworozi.mobile.net.PlatformOverviewDto.serializer()) { api.platform() }
+
+    /** The national organisations, kept on the phone. */
+    suspend fun loadOrganisations(): Loaded<List<rw.mworozi.mobile.net.OrganisationRowDto>> =
+        load("admin:organisations", ListSerializer(rw.mworozi.mobile.net.OrganisationRowDto.serializer())) { api.organisations() }
 
     /** Every association on the platform, for system administrators. */
     suspend fun loadAdminAssociations(): Loaded<List<rw.mworozi.mobile.net.AdminAssociationRowDto>> =

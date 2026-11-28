@@ -180,9 +180,15 @@ class MworoziHttpApi(
      * An association's dashboard: the association in use (see [switchRole]). A system administrator names the
      * association to look into, read-only, with [association].
      */
-    suspend fun associationOverview(association: String? = null): AssociationOverviewDto =
+    suspend fun associationOverview(association: String? = null, months: Int = 12): AssociationOverviewDto =
         client.get(endpoint("admin/association/overview")) {
-            parameter("months", 12)
+            parameter("months", months)
+            association?.let { parameter("association", it) }
+        }.body()
+
+    /** The association's anchor farmers. */
+    suspend fun associationAnchors(association: String? = null): List<rw.mworozi.mobile.net.AnchorFarmerDto> =
+        client.get(endpoint("admin/association/anchors")) {
             association?.let { parameter("association", it) }
         }.body()
 

@@ -48,8 +48,22 @@ data class AssociationOverviewDto(
     val membership: AssociationMembershipDto = AssociationMembershipDto(),
     val operations: List<OperationTileDto>? = null,
     val farms: List<AssociationFarmDto>? = null,
+    /** e.g. "Pigs sold or slaughtered", and its unit, for the production trend of the last months. */
+    val trendLabel: String? = null,
+    val trendUnit: String? = null,
+    val trend: List<TrendPointDto>? = null,
+    val services: List<ServiceIndicatorDto>? = null,
     val districts: List<String>? = null,
+    /** Every approved site of the members with a location, for GIS & mapping. */
+    val locations: List<AssociationLocationDto>? = null,
 )
+
+@Serializable
+data class TrendPointDto(val month: String = "", val value: Double = 0.0)
+
+/** A service delivery indicator of the association dashboard: [pct] 0 to 100, null when there is nothing to count yet. */
+@Serializable
+data class ServiceIndicatorDto(val label: String = "", val pct: Int? = null, val detail: String? = null)
 
 @Serializable
 data class AssociationMembershipDto(
@@ -83,6 +97,47 @@ data class AssociationFarmDto(
     val animals: Int? = null,
     val animalsUnit: String? = null,
     val status: String? = null,
+    val farmerId: String? = null,
+    /** The farm's key figure, e.g. piglets born alive per sow per year, and its unit. */
+    val kpi: Double? = null,
+    val kpiUnit: String? = null,
+)
+
+/** A member's site with a recorded location (GIS & mapping on the dashboard): farms and businesses of every kind. */
+@Serializable
+data class AssociationLocationDto(
+    val siteId: String = "",
+    val code: String? = null,
+    val name: String = "",
+    val owner: String? = null,
+    val role: String? = null,
+    val roleTitle: String? = null,
+    val production: String? = null,
+    val district: String? = null,
+    val sector: String? = null,
+    val latitude: Double = 0.0,
+    val longitude: Double = 0.0,
+    /** ACTIVE, PENDING_ACTIVATION or SUSPENDED. */
+    val status: String? = null,
+)
+
+/** GET /admin/association/anchors: an anchor farmer, an experienced member who supports others in their area. */
+@Serializable
+data class AnchorFarmerDto(
+    val userId: String = "",
+    val reference: String? = null,
+    val farmerId: String? = null,
+    val name: String = "",
+    val phone: String? = null,
+    val email: String? = null,
+    val category: String? = null,
+    val district: String? = null,
+    val sector: String? = null,
+    val farm: String? = null,
+    val size: String? = null,
+    /** ACTIVE or SUSPENDED. */
+    val status: String? = null,
+    val since: String? = null,
 )
 
 /**
@@ -432,4 +487,60 @@ data class SectorRowDto(
     val pendingActivation: Boolean = false,
     /** The values by column key: numbers, text, or null when not recorded. */
     val values: JsonObject = JsonObject(emptyMap()),
+)
+
+/** GET /admin/platform: the system administrator's dashboard on the web (administrators, what needs attention, the platform). */
+@Serializable
+data class PlatformOverviewDto(
+    val administrators: PlatformAdministratorsDto = PlatformAdministratorsDto(),
+    val invitations: PlatformInvitationsDto = PlatformInvitationsDto(),
+    val coverage: PlatformCoverageDto = PlatformCoverageDto(),
+    val vets: PlatformVetsDto = PlatformVetsDto(),
+    val catalogue: PlatformCatalogueDto = PlatformCatalogueDto(),
+    val accounts: PlatformAccountsDto = PlatformAccountsDto(),
+)
+
+@Serializable
+data class PlatformAdministratorsDto(
+    val system: Int = 0,
+    val national: Int = 0,
+    val association: Int = 0,
+    val suspended: Int = 0,
+    val neverSignedIn: Int = 0,
+)
+
+@Serializable
+data class PlatformInvitationsDto(val pending: Int = 0, val expired: Int = 0)
+
+@Serializable
+data class CodeNameDto(val code: String = "", val name: String = "")
+
+@Serializable
+data class PlatformCoverageDto(
+    val associations: Int = 0,
+    val associationsActive: Int = 0,
+    val associationsWithoutAdmin: List<CodeNameDto> = emptyList(),
+    val organisationsActive: Int = 0,
+    val organisationsWithoutAdmin: List<CodeNameDto> = emptyList(),
+)
+
+@Serializable
+data class PlatformVetsDto(val active: Int = 0, val invited: Int = 0, val suspended: Int = 0, val licenceExpired: Int = 0)
+
+@Serializable
+data class PlatformCatalogueDto(val valueChains: Int = 0, val actorTypes: Int = 0)
+
+@Serializable
+data class PlatformAccountsDto(val farmersAndBusinesses: Int = 0, val signedInLast30Days: Int = 0)
+
+/** One row of GET /admin/organisations: a national organisation (RAB, MINAGRI…). */
+@Serializable
+data class OrganisationRowDto(
+    val code: String = "",
+    val name: String = "",
+    val shortName: String? = null,
+    val description: String? = null,
+    val people: Int = 0,
+    val pending: Int = 0,
+    val active: Boolean = true,
 )

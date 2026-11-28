@@ -33,7 +33,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Text
+import rw.mworozi.mobile.i18n.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -123,11 +123,8 @@ internal fun SharedSignInPage(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Image(bitmap = logo, contentDescription = "Republic of Rwanda · Mworozi Farmer Association", modifier = Modifier.height(28.dp))
-            Box(
-                Modifier.border(BorderStroke(1.dp, Line), RoundedCornerShape(8.dp)).padding(horizontal = 12.dp, vertical = 7.dp),
-            ) {
-                Text("English", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = Ink)
-            }
+            // The language, as the design: the flag, the name and a menu. Every shared screen follows the choice.
+            LanguageMenu(rw.mworozi.mobile.i18n.Lang.code) { rw.mworozi.mobile.i18n.Lang.select(it) }
         }
 
         Column(

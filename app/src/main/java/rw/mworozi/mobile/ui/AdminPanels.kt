@@ -202,6 +202,17 @@ private fun ListTab(
 
 @Composable
 private fun DashboardTab(container: AppContainer, onNeedsSignIn: () -> Unit) {
+    // An association administrator's home is their association's dashboard (design D3), as on the web. The saved
+    // copy is kept under the association's name, so another administrator on this phone never sees it offline.
+    if (container.auth.adminRole == "ASSOCIATION_ADMIN") {
+        AssociationOverviewScreen(
+            container = container,
+            scope = "own:" + (container.auth.adminScope ?: container.auth.adminName.orEmpty()),
+            onNeedsSignIn = onNeedsSignIn,
+            onBack = null,
+        )
+        return
+    }
     val viewModel: AdminLoadViewModel<DashboardDto> = viewModel(
         key = "admin-dashboard",
         factory = AdminLoadViewModel.factory(container) { it.loadDashboard() },

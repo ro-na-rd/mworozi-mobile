@@ -12,6 +12,8 @@ import rw.mworozi.mobile.ui.SharedRegistrationApp
 /** [baseUrl] comes from the app's Info.plist (MworoziApiBaseURL), ending in /api/v1/. */
 fun MainViewController(baseUrl: String): UIViewController {
     val store = IosKeyValueStore()
+    // The language chosen last time (English or Kinyarwanda).
+    rw.mworozi.mobile.i18n.Lang.init(store)
     val api = MworoziHttpApi(
         baseUrl = baseUrl,
         session = MworoziSessionCookie(store),

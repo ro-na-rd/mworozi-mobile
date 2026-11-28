@@ -1,5 +1,6 @@
 package rw.mworozi.mobile.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -63,7 +64,7 @@ fun AssociationRolesSection(container: AppContainer, onOpen: (String) -> Unit) {
 
 /** Every association on the platform, from the server or the copy saved on this phone. */
 @Composable
-private fun PlatformAssociations(container: AppContainer, onOpen: (String) -> Unit) {
+internal fun PlatformAssociations(container: AppContainer, onOpen: (String) -> Unit) {
     val viewModel: AdminLoadViewModel<List<AdminAssociationRowDto>> = viewModel(
         key = "admin-associations",
         factory = AdminLoadViewModel.factory(container) { it.loadAdminAssociations() },
@@ -175,7 +176,8 @@ fun AssociationOverviewScreen(
     container: AppContainer,
     scope: String,
     onNeedsSignIn: () -> Unit,
-    onBack: () -> Unit,
+    /** Null on an association administrator's own dashboard (it is their home, nothing to go back to). */
+    onBack: (() -> Unit)?,
 ) {
     val viewing = scope.takeIf { it.startsWith(VIEW_PREFIX) }?.removePrefix(VIEW_PREFIX)
     var openList by rememberSaveable(scope) { mutableStateOf<Pair<String, String>?>(null) }
@@ -183,71 +185,39 @@ fun AssociationOverviewScreen(
         SectorListScreen(container, scope, viewing, kind, title, onNeedsSignIn, onBack = { openList = null })
         return
     }
-
+    var months by rememberSaveable(scope) { mutableStateOf(12) }
     val viewModel: AdminLoadViewModel<AssociationOverviewDto> = viewModel(
-        key = "admin-overview-$scope",
-        factory = AdminLoadViewModel.factory(container) { it.loadAssociationOverview(scope, viewing) },
+        key = "admin-overview-$scope-$months",
+        factory = AdminLoadViewModel.factory(container) { it.loadAssociationOverview(scope, viewing, months) },
+    )
+    val anchorsModel: AdminLoadViewModel<List<rw.mworozi.mobile.net.AnchorFarmerDto>> = viewModel(
+        key = "admin-anchors-$scope",
+        factory = AdminLoadViewModel.factory(container) { it.loadAnchors(scope, viewing) },
     )
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val anchors by anchorsModel.state.collectAsStateWithLifecycle()
     LaunchedEffect(state.needsSignIn) {
         if (state.needsSignIn) onNeedsSignIn()
     }
-    val d = state.value
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        item { TextButton(onClick = onBack) { Text("← ${t("Back")}") } }
-        item {
-            Text(d?.association?.takeIf { it.isNotBlank() } ?: t("Association"), style = MaterialTheme.typography.headlineSmall)
-        }
-        if (viewing != null) item { ViewingNote() }
-        if (d == null) {
-            item {
-                if (state.loading) CircularProgressIndicator() else Text(state.message ?: t("Nothing here yet."))
-            }
-        } else {
-            d.category?.let { item { Text(sectorName(it), style = MaterialTheme.typography.bodySmall) } }
-            if (state.fromCache) {
-                item { Text(t("Saved on this phone. It updates when the phone is online."), style = MaterialTheme.typography.bodySmall) }
-            }
-            item { Text(t("Membership"), style = MaterialTheme.typography.titleMedium) }
-            val m = d.membership
-            items(
-                listOf(
-                    t("Members") to m.members.toString(),
-                    t("Active") to "${m.active} (${m.activePct}%)",
-                    t("New this quarter") to m.newThisQuarter.toString(),
-                    t("Applicants") to m.applicants.toString(),
-                    t("Waiting for activation") to m.pendingActivation.toString(),
-                ),
-            ) { (label, value) -> ValueCard(label, value) }
-            val operations = d.operations.orEmpty()
-            if (operations.isNotEmpty()) {
-                item { Text(t("Operations"), style = MaterialTheme.typography.titleMedium) }
-                items(operations) { op ->
-                    // "review" is the registrations queue (the Review tab), not one of the operations lists.
-                    val page = op.page?.takeIf { it.isNotBlank() && it != "review" }
-                    ValueCard(
-                        label = op.label,
-                        value = op.value,
-                        sub = listOfNotNull(op.sub, page?.let { t("Tap to see the list") }).joinToString(" · ").ifBlank { null },
-                        onClick = page?.let { { openList = it to op.label } },
-                    )
-                }
-            }
-            val farms = d.farms.orEmpty()
-            item { Text("${t("Farms")} (${farms.size})", style = MaterialTheme.typography.titleMedium) }
-            if (farms.isEmpty()) item { Text(t("No farms yet.")) }
-            items(farms, key = { it.siteId }) { farm -> FarmCard(farm) }
-        }
-        item {
-            OutlinedButton(onClick = viewModel::refresh, enabled = !state.loading) {
-                Text(if (state.loading) t("Loading…") else t("Refresh"))
-            }
-        }
-    }
+    // The design's association dashboard (D3), shared with the iPhone app: the same screen on both.
+    rw.mworozi.mobile.ui.AssociationDashboardScreen(
+        state = rw.mworozi.mobile.ui.AssociationDashboardState(
+            data = state.value,
+            anchors = anchors.value,
+            loading = state.loading,
+            fromCache = state.fromCache,
+            message = state.message,
+        ),
+        months = months,
+        onMonths = { months = it },
+        onRefresh = {
+            viewModel.refresh()
+            anchorsModel.refresh()
+        },
+        onOpenList = { kind, title -> openList = kind to title },
+        onBack = onBack,
+        viewing = viewing != null,
+    )
 }
 
 /** One list of the association's operations (e.g. broilers, breeding farms, beekeepers), with the columns the web shows. */
@@ -322,38 +292,6 @@ private fun ViewingNote() {
             t("You are viewing this association as a system administrator. Everything here is read-only."),
             style = MaterialTheme.typography.bodySmall,
         )
-    }
-}
-
-@Composable
-private fun ValueCard(label: String, value: String, sub: String? = null, onClick: (() -> Unit)? = null) {
-    val modifier = Modifier.fillMaxWidth().let { if (onClick != null) it.clickable(onClick = onClick) else it }
-    SectionCard(modifier = modifier) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text(label, style = MaterialTheme.typography.bodyMedium)
-            Text(value, style = MaterialTheme.typography.titleMedium)
-        }
-        sub?.takeIf { it.isNotBlank() }?.let {
-            Spacer(Modifier.height(2.dp))
-            Text(it, style = MaterialTheme.typography.bodySmall)
-        }
-    }
-}
-
-@Composable
-private fun FarmCard(farm: AssociationFarmDto) {
-    SectionCard(modifier = Modifier.fillMaxWidth()) {
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(farm.name.ifBlank { farm.code.orEmpty() }, style = MaterialTheme.typography.titleMedium)
-            val place = listOfNotNull(farm.owner, farm.district, farm.sector).filter { it.isNotBlank() }.joinToString(" · ")
-            if (place.isNotBlank()) Text(place, style = MaterialTheme.typography.bodySmall)
-            val detail = listOfNotNull(
-                farm.production,
-                farm.size,
-                farm.animals?.let { "$it ${farm.animalsUnit.orEmpty()}".trim() },
-            ).filter { it.isNotBlank() }.joinToString(" · ")
-            if (detail.isNotBlank()) Text(detail, style = MaterialTheme.typography.bodySmall)
-        }
     }
 }
 
