@@ -9,6 +9,9 @@
     <string>en</string>
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
+    <!-- Compose Multiplatform draws at the screen's full refresh rate and expects this key. -->
+    <key>CADisableMinimumFrameDurationOnPhone</key>
+    <true/>
     <key>CFBundleDisplayName</key>
     <string>Mworozi</string>
     <key>CFBundleIdentifier</key>
