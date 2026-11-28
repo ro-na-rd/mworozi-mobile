@@ -1,5 +1,12 @@
 name: Kotlin iOS validation
 
+# Builds the iOS app on a macOS runner (there is no Mac here), checks the shared Kotlin Multiplatform code and the
+# Android app, and makes the iOS app runnable from a Windows browser:
+# - every run keeps the simulator build as an artifact (Mworozi-ios-simulator.zip);
+# - with the APPETIZE_API_TOKEN secret, the build is uploaded to Appetize.io, a simulator streamed to the browser.
+#   The link is printed in the run summary. Save the public key it prints as the repository variable
+#   APPETIZE_PUBLIC_KEY, so later runs update the same link instead of creating a new one.
+
 on:
   push:
   pull_request:
@@ -8,6 +15,10 @@ on:
 jobs:
   build:
     runs-on: macos-latest
+    env:
+      # The simulator in the browser cannot reach a PC on the local network: it talks to the public server.
+      # Override with the repository variable MWOROZI_API_BASE_URL (for example the staging server).
+      MWOROZI_API_BASE_URL: ${{ vars.MWOROZI_API_BASE_URL || 'https://mworozi.rw/api/v1/' }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -32,14 +43,62 @@ jobs:
       - name: Generate Xcode project
         run: xcodegen generate --spec iosApp/project.yml
 
-      - name: Build iOS app
+      - name: Build iOS app for the simulator
         run: |
           xcodebuild \
             -project iosApp/Mworozi.xcodeproj \
             -scheme Mworozi \
+            -configuration Debug \
             -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build/ios \
+            MWOROZI_API_BASE_URL="$MWOROZI_API_BASE_URL" \
             CODE_SIGNING_ALLOWED=NO \
             build
+
+      - name: Package the simulator app
+        run: |
+          APP=build/ios/Build/Products/Debug-iphonesimulator/Mworozi.app
+          test -d "$APP" || { echo "No $APP"; find build/ios/Build/Products -maxdepth 2; exit 1; }
+          echo "Architectures: $(lipo -archs "$APP/Mworozi")"
+          echo "API address: $(/usr/libexec/PlistBuddy -c 'Print :MworoziApiBaseURL' "$APP/Info.plist")"
+          echo "Name: $(/usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' "$APP/Info.plist")"
+          (cd "$(dirname "$APP")" && ditto -c -k --sequesterRsrc --keepParent Mworozi.app "$GITHUB_WORKSPACE/Mworozi-ios-simulator.zip")
+          ls -l Mworozi-ios-simulator.zip
+
+      - name: Keep the simulator app
+        uses: actions/upload-artifact@v4
+        with:
+          name: Mworozi-ios-simulator
+          path: Mworozi-ios-simulator.zip
+          retention-days: 14
+
+      - name: Open in a browser simulator (Appetize.io)
+        if: github.event_name != 'pull_request'
+        env:
+          APPETIZE_API_TOKEN: ${{ secrets.APPETIZE_API_TOKEN }}
+          APPETIZE_PUBLIC_KEY: ${{ vars.APPETIZE_PUBLIC_KEY }}
+        run: |
+          if [ -z "$APPETIZE_API_TOKEN" ]; then
+            echo "No APPETIZE_API_TOKEN secret: the app is kept as the Mworozi-ios-simulator artifact only." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          URL=https://api.appetize.io/v1/apps
+          [ -n "$APPETIZE_PUBLIC_KEY" ] && URL="$URL/$APPETIZE_PUBLIC_KEY"
+          RESPONSE=$(curl -sS --fail-with-body -X POST "$URL" \
+            -H "X-API-KEY: $APPETIZE_API_TOKEN" \
+            -F "file=@Mworozi-ios-simulator.zip" \
+            -F "platform=ios" \
+            -F "note=Mworozi ${GITHUB_REF_NAME} ${GITHUB_SHA::7}")
+          KEY=$(echo "$RESPONSE" | python3 -c 'import sys, json; print(json.load(sys.stdin)["publicKey"])')
+          {
+            echo "### iOS app in the browser"
+            echo ""
+            echo "Open: https://appetize.io/app/$KEY?device=iphone15pro&osVersion=17"
+            if [ -z "$APPETIZE_PUBLIC_KEY" ]; then
+              echo ""
+              echo "Save \`$KEY\` as the repository variable APPETIZE_PUBLIC_KEY to keep this link for later builds."
+            fi
+          } | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Build iOS Kotlin framework
         run: ./gradlew :shared:linkReleaseFrameworkIosSimulatorArm64

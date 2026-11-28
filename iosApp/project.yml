@@ -14,12 +14,13 @@ targets:
         INFOPLIST_FILE: Mworozi/Info.plist
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         GENERATE_INFOPLIST_FILE: NO
         FRAMEWORK_SEARCH_PATHS: "$(inherited) $(SRCROOT)/../shared/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)"
         OTHER_LDFLAGS: "$(inherited) -framework MworoziShared"
-        # Where the app sends its requests. Testing from an iPhone on the same Wi-Fi: the PC's address and port 4001.
-        # Release: https://mworozi.rw/api/v1/
-        MWOROZI_API_BASE_URL: "http://192.168.1.69:4001/api/v1/"
+        # Where the app sends its requests: the public server, which the browser simulator (Appetize) can reach.
+        # Testing from an iPhone on the same Wi-Fi as the PC instead: http://<PC address>:4001/api/v1/
+        MWOROZI_API_BASE_URL: "https://mworozi.rw/api/v1/"
     preBuildScripts:
       - name: Build Kotlin Multiplatform framework
         script: |

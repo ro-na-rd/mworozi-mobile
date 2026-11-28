@@ -28,8 +28,12 @@
         <key>NSAllowsArbitraryLoads</key>
         <true/>
     </dict>
+    <!-- The launch screen is plain white, as on Android: the logo is shown once, by the splash page (ContentView). -->
     <key>UILaunchScreen</key>
-    <dict/>
+    <dict>
+        <key>UIColorName</key>
+        <string>SplashBackground</string>
+    </dict>
     <key>UISupportedInterfaceOrientations</key>
     <array>
         <string>UIInterfaceOrientationPortrait</string>
