@@ -1,27 +1,35 @@
 package rw.mworozi.mobile.ui
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -34,10 +42,14 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.ktor.client.plugins.ResponseException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.io.IOException
 import kotlinx.serialization.builtins.ListSerializer
@@ -46,19 +58,18 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 import rw.mworozi.mobile.data.KeyValueStore
-import rw.mworozi.mobile.data.OfflineRegistrationQueue
 import rw.mworozi.mobile.data.OfflineFarmQueue
-import rw.mworozi.mobile.data.RegistrationOutboxSync
+import rw.mworozi.mobile.data.OfflineRegistrationQueue
 import rw.mworozi.mobile.data.QueuedRegistrationItem
+import rw.mworozi.mobile.data.RegistrationOutboxSync
 import rw.mworozi.mobile.data.RegistrationQueueStatus
 import rw.mworozi.mobile.data.cached
 import rw.mworozi.mobile.domain.RegistrationValidation
-import rw.mworozi.mobile.net.AssociationDto
 import rw.mworozi.mobile.net.AdminAreaDto
+import rw.mworozi.mobile.net.AssociationDto
 import rw.mworozi.mobile.net.CategoryDto
+import rw.mworozi.mobile.net.DataManagerDto
 import rw.mworozi.mobile.net.MembershipDto
 import rw.mworozi.mobile.net.MworoziHttpApi
 import rw.mworozi.mobile.net.OptionDto
@@ -72,23 +83,139 @@ import rw.mworozi.mobile.platform.currentTimestampMillis
 import rw.mworozi.mobile.platform.newIdentifier
 import rw.mworozi.mobile.ui.theme.MworoziTheme
 
-private enum class RegistrationStep(val title: String) {
-    CATEGORY("Category and role"),
-    PERSON("About you"),
-    FARM("Farm or site"),
-    REVIEW("Review and save"),
+/** The four steps, worded as the design and the Android app word them. */
+private enum class RegistrationStep(val title: String, val lead: String) {
+    ROLE("What do you do?", "Choose your category and your role in its value chain. This decides which questions we ask next."),
+    ABOUT("About you", "Membership and contact details"),
+    SITES("Farms or sites", "Location, GPS position and size"),
+    REVIEW("Review & submit", "Check answers, add helpers, send"),
 }
+
+/** The village levels, from the top down. Each one is chosen from the list of the level above. */
+private val LEVELS = listOf("PROVINCE", "DISTRICT", "SECTOR", "CELL", "VILLAGE")
+private val LEVEL_NAMES = mapOf(
+    "PROVINCE" to "Province",
+    "DISTRICT" to "District",
+    "SECTOR" to "Sector",
+    "CELL" to "Cell",
+    "VILLAGE" to "Village",
+)
+
+/** The land title number, e.g. 4/03/02/05/1187. Optional: an empty UPI is fine. */
+private val UPI = Regex("""\d/\d{2}/\d{2}/\d{2}/\d+""")
+
+private fun upiOk(raw: String): Boolean = raw.isBlank() || UPI.matches(raw.trim())
+
+/** Which production types each kind of poultry can have, as the design's poultry screens. */
+private val POULTRY_PRODUCTIONS = mapOf(
+    "chicks" to setOf("layer", "broiler", "dual", "indigenous"),
+    "other-poultry" to setOf("turkey", "duck"),
+)
+
+/** Who a data manager is, as the web labels it. */
+private val RELATIONSHIP_LABELS = listOf(
+    "FAMILY" to "Family member",
+    "HIRED_HELPER" to "Hired helper",
+    "COOPERATIVE_ASSISTANT" to "Cooperative assistant",
+    "OTHER" to "Other",
+)
+
+/** What a data manager can record, by category code (the same levels as the web's registration). */
+private val DATA_MANAGER_ACCESS = mapOf(
+    "poultry" to listOf(
+        "DAILY_RECORDS" to "Daily records only",
+        "DAILY_FEED_HEALTH" to "Daily records, feed and health",
+        "ALL_RECORDS" to "All records, including sales",
+    ),
+    "apiculture" to listOf(
+        "INSPECTIONS_AND_HARVESTS" to "Inspections and harvests",
+        "INSPECTIONS" to "Inspections only",
+        "HARVESTS" to "Harvests only",
+        "VIEW_ONLY" to "View only",
+    ),
+)
 
 private data class SiteDraft(
     val id: String,
     val name: String = "",
-    val village: AdminAreaDto? = null,
+    /** The chosen area for each level, keyed by PROVINCE, DISTRICT, SECTOR, CELL and VILLAGE. */
+    val areas: Map<String, AdminAreaDto> = emptyMap(),
     val latitude: String = "",
     val longitude: String = "",
     val upi: String = "",
+    /** Answers as typed; a question with several answers keeps them separated by commas. */
     val answers: Map<String, String> = emptyMap(),
+) {
+    val village: AdminAreaDto? get() = areas["VILLAGE"]
+}
+
+/** A data manager added on the review step (poultry farmers and beekeepers). */
+private data class HelperDraft(
+    val id: String,
+    val name: String = "",
+    val phone: String = "",
+    val email: String = "",
+    val relationship: String = "HIRED_HELPER",
+    val access: String = "",
+    /** Positions in the sites list they record for. Empty: all of them. */
+    val sites: Set<Int> = emptySet(),
 )
 
+/** Everything typed into the registration. A new instance starts a new registration. */
+private class RegistrationForm {
+    var step by mutableStateOf(RegistrationStep.ROLE)
+    var category by mutableStateOf<CategoryDto?>(null)
+    var role by mutableStateOf<RoleDto?>(null)
+    var questions by mutableStateOf<List<QuestionDto>>(emptyList())
+    var associations by mutableStateOf<List<AssociationDto>>(emptyList())
+    var loadingAssociations by mutableStateOf(false)
+    var firstName by mutableStateOf("")
+    var lastName by mutableStateOf("")
+    var phone by mutableStateOf("")
+    var email by mutableStateOf("")
+    var password by mutableStateOf("")
+    var passwordAgain by mutableStateOf("")
+    var nationalId by mutableStateOf("")
+    var gender by mutableStateOf<String?>(null)
+    var dateOfBirth by mutableStateOf("")
+    var educationLevel by mutableStateOf("")
+    var hasDisability by mutableStateOf<Boolean?>(null)
+    var isMember by mutableStateOf<Boolean?>(null)
+    var association by mutableStateOf("")
+    var otherAssociation by mutableStateOf("")
+    var memberId by mutableStateOf("")
+    var rdbRegistered by mutableStateOf<Boolean?>(null)
+    var tin by mutableStateOf("")
+    var sites by mutableStateOf(listOf(SiteDraft(newIdentifier())))
+    var helpers by mutableStateOf<List<HelperDraft>>(emptyList())
+    var declaration by mutableStateOf(false)
+
+    val isFarmer: Boolean get() = role?.type == "FARMER"
+
+    /** Poultry farmers and beekeepers can add data managers (as on the web). */
+    val supportsDataManagers: Boolean get() = isFarmer && category?.code in DATA_MANAGER_ACCESS.keys
+
+    val isApiary: Boolean get() = category?.code == "apiculture"
+
+    val fullName: String get() = "${firstName.trim()} ${lastName.trim()}".trim()
+}
+
+/** What the confirmation shows once the registration is saved. */
+private data class SubmittedSummary(
+    val name: String,
+    val category: String,
+    val role: String,
+    val sites: Int,
+    val approver: String,
+    val sent: Boolean,
+    val reference: String?,
+)
+
+/**
+ * The farm registration, as the design's onboarding and the Android app: the flag and the logo at the top, then four
+ * steps (what you do, about you, farms or sites, review), each with its number, title and a short line, and a bar with
+ * Back and Next at the bottom. The result is saved on the phone first and sent when there is a connection.
+ */
 @Composable
 fun SharedRegistrationApp(
     api: MworoziHttpApi,
@@ -104,36 +231,18 @@ fun SharedRegistrationApp(
             encodeDefaults = true
         }
     }
-    var step by remember { mutableStateOf<RegistrationStep?>(null) }
+    var form by remember { mutableStateOf(RegistrationForm()) }
     var categories by remember { mutableStateOf<List<CategoryDto>>(emptyList()) }
-    var category by remember { mutableStateOf<CategoryDto?>(null) }
-    var role by remember { mutableStateOf<RoleDto?>(null) }
-    var questions by remember { mutableStateOf<List<QuestionDto>>(emptyList()) }
-    var associations by remember { mutableStateOf<List<AssociationDto>>(emptyList()) }
+    var loadingCategories by remember { mutableStateOf(false) }
+    var categoryError by remember { mutableStateOf<String?>(null) }
     var educationOptions by remember { mutableStateOf<List<OptionDto>>(emptyList()) }
     var queued by remember { mutableStateOf<List<QueuedRegistrationItem>>(emptyList()) }
-    var firstName by remember { mutableStateOf("") }
-    var lastName by remember { mutableStateOf("") }
-    var phone by remember { mutableStateOf("") }
-    var email by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
-    var nationalId by remember { mutableStateOf("") }
-    var gender by remember { mutableStateOf<String?>(null) }
-    var dateOfBirth by remember { mutableStateOf("") }
-    var educationLevel by remember { mutableStateOf("") }
-    var hasDisability by remember { mutableStateOf(false) }
-    var isAssociationMember by remember { mutableStateOf(false) }
-    var association by remember { mutableStateOf("") }
-    var otherAssociation by remember { mutableStateOf("") }
-    var memberId by remember { mutableStateOf("") }
-    var rdbRegistered by remember { mutableStateOf(false) }
-    var tin by remember { mutableStateOf("") }
-    var sites by remember { mutableStateOf(listOf(SiteDraft(newIdentifier()))) }
-    var declaration by remember { mutableStateOf(false) }
-    // The app opens on sign-in (after the splash page); Register leads to the farm registration.
+    // The app opens on sign-in (after the splash page); Register there leads to this registration.
     var showManagement by remember { mutableStateOf(true) }
     var busy by remember { mutableStateOf(false) }
-    var message by remember { mutableStateOf<String?>(null) }
+    var notice by remember { mutableStateOf<String?>(null) }
+    var problems by remember { mutableStateOf<List<String>>(emptyList()) }
+    var submitted by remember { mutableStateOf<SubmittedSummary?>(null) }
     val scope = rememberCoroutineScope()
     val outboxSync = remember { RegistrationOutboxSync(registrations, api, json) }
 
@@ -141,26 +250,221 @@ fun SharedRegistrationApp(
         queued = registrations.all()
     }
 
+    fun loadCategories() {
+        scope.launch {
+            loadingCategories = true
+            categoryError = null
+            try {
+                val result = cached(
+                    key = "reference.categories",
+                    serializer = ListSerializer(CategoryDto.serializer()),
+                    store = store,
+                    json = json,
+                ) { api.categories() }
+                categories = result.value
+                notice = result.warning
+            } catch (e: ResponseException) {
+                categoryError = "Could not load the categories. Try again."
+            } catch (e: IOException) {
+                categoryError = "No connection. Connect once to load the categories for offline use."
+            } finally {
+                loadingCategories = false
+            }
+        }
+    }
+
+    fun loadQuestions(f: RegistrationForm, category: CategoryDto, role: RoleDto) {
+        scope.launch {
+            busy = true
+            try {
+                val result = cached(
+                    key = "reference.questions.${category.code}.${role.code}",
+                    serializer = ListSerializer(QuestionDto.serializer()),
+                    store = store,
+                    json = json,
+                ) { api.questions(category.code, role.code) }
+                if (f.role?.code == role.code && f.category?.code == category.code) f.questions = result.value
+                result.warning?.let { notice = it }
+            } catch (e: ResponseException) {
+                problems = listOf("Could not load the questions for this role. Try again.")
+            } catch (e: IOException) {
+                problems = listOf("No connection. Connect once to load the questions for this role.")
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    fun loadAssociations(f: RegistrationForm) {
+        val category = f.category ?: return
+        scope.launch {
+            f.loadingAssociations = true
+            try {
+                val result = cached(
+                    key = "reference.associations.${category.code}",
+                    serializer = ListSerializer(AssociationDto.serializer()),
+                    store = store,
+                    json = json,
+                ) { api.associations(category.code) }
+                if (f.category?.code == category.code) f.associations = result.value
+                result.warning?.let { notice = it }
+            } catch (e: ResponseException) {
+                notice = "Could not load the associations. You can type the name of yours."
+            } catch (e: IOException) {
+                notice = "No connection. Connect once to load the associations, or type the name of yours."
+            } finally {
+                f.loadingAssociations = false
+            }
+        }
+    }
+
+    fun sendNow() {
+        scope.launch {
+            busy = true
+            try {
+                val result = outboxSync.syncPending()
+                refreshOutbox()
+                notice = when {
+                    result.needsCheck > 0 -> "Some registrations may already be on the portal. Check before retrying."
+                    result.failed > 0 -> "Some registrations need corrections. Check the status of each one."
+                    result.waiting > 0 -> "Still offline. Your registrations stay saved on this phone."
+                    result.sent > 0 -> "Registrations sent."
+                    else -> "There are no registrations waiting to be sent."
+                }
+            } catch (e: IllegalStateException) {
+                notice = e.message ?: "Could not send the saved registrations."
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    fun startOver() {
+        form = RegistrationForm()
+        submitted = null
+        problems = emptyList()
+        notice = null
+    }
+
+    fun submit() {
+        val f = form
+        val found = RegistrationStep.entries.flatMap { validate(it, f) }.distinct()
+        if (found.isNotEmpty()) {
+            problems = found
+            return
+        }
+        val category = f.category ?: return
+        val role = f.role ?: return
+        scope.launch {
+            busy = true
+            try {
+                val farmer = f.isFarmer
+                val member = f.isMember == true
+                val rdb = f.rdbRegistered == true
+                val queuedRegistration = QueuedRegistration(
+                    category = category.code,
+                    role = role.code,
+                    person = PersonDto(
+                        lastName = f.lastName.trim(),
+                        firstName = f.firstName.trim(),
+                        phone = RegistrationValidation.normalizePhone(f.phone) ?: f.phone.trim(),
+                        email = f.email.trim(),
+                        nationalId = if (farmer) f.nationalId.trim().ifBlank { null } else null,
+                        gender = if (farmer) f.gender else null,
+                        dateOfBirth = if (farmer) f.dateOfBirth.trim().ifBlank { null } else null,
+                        educationLevel = if (farmer) f.educationLevel.trim().ifBlank { null } else null,
+                        hasDisability = if (farmer) f.hasDisability else null,
+                        password = f.password,
+                    ),
+                    membership = MembershipDto(
+                        isAssociationMember = member,
+                        association = if (member) f.association.ifBlank { null } else null,
+                        otherAssociationName = if (member) f.otherAssociation.trim().ifBlank { null } else null,
+                        associationMemberId = if (member) f.memberId.trim().ifBlank { null } else null,
+                        rdbRegistered = rdb,
+                        tin = if (rdb) f.tin.filter { it.isDigit() }.ifBlank { null } else null,
+                    ),
+                    sites = f.sites.map { site ->
+                        QueuedSite(
+                            name = site.name.trim(),
+                            villageId = site.village?.id,
+                            upi = site.upi.trim().ifBlank { null },
+                            latitude = site.latitude.trim().toDouble(),
+                            longitude = site.longitude.trim().toDouble(),
+                            answers = buildAnswers(f.questions, site.answers),
+                        )
+                    },
+                    dataManagers = if (f.supportsDataManagers) {
+                        f.helpers.map { h ->
+                            DataManagerDto(
+                                name = h.name.trim(),
+                                phone = RegistrationValidation.normalizePhone(h.phone) ?: h.phone.trim(),
+                                email = h.email.trim(),
+                                relationship = h.relationship,
+                                access = h.access,
+                                sites = h.sites.sorted().ifEmpty { null },
+                            )
+                        }.ifEmpty { null }
+                    } else {
+                        null
+                    },
+                    declaration = true,
+                )
+                val registrationId = newIdentifier()
+                registrations.enqueue(
+                    QueuedRegistrationItem(
+                        id = registrationId,
+                        displayName = f.fullName,
+                        category = category.code,
+                        role = role.code,
+                        payload = json.encodeToString(QueuedRegistration.serializer(), queuedRegistration),
+                        createdAt = currentTimestampMillis(),
+                    ),
+                )
+                // Saved: from here on it is on the phone, whatever happens while sending.
+                try {
+                    outboxSync.syncPending()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // Stays in the outbox and is sent later.
+                }
+                refreshOutbox()
+                val item = queued.firstOrNull { it.id == registrationId }
+                val approver = if (member && f.association.isNotBlank()) {
+                    f.associations.firstOrNull { it.code == f.association }?.name ?: "your association"
+                } else {
+                    "RAB"
+                }
+                submitted = SubmittedSummary(
+                    name = f.fullName,
+                    category = category.name,
+                    role = role.title,
+                    sites = f.sites.size,
+                    approver = approver,
+                    sent = item?.status == RegistrationQueueStatus.SENT,
+                    reference = item?.reference?.takeIf { it.isNotBlank() },
+                )
+                problems = emptyList()
+            } catch (e: IllegalArgumentException) {
+                problems = listOf(e.message ?: "The registration could not be saved.")
+            } finally {
+                busy = false
+            }
+        }
+    }
+
     LaunchedEffect(Unit) {
         refreshOutbox()
         if (queued.any { it.status == RegistrationQueueStatus.PENDING }) {
-            outboxSync.syncPending()
+            try {
+                outboxSync.syncPending()
+            } catch (e: IllegalStateException) {
+                // Stays saved; shown as waiting.
+            }
             refreshOutbox()
         }
-        try {
-            val result = cached(
-                key = "reference.categories",
-                serializer = ListSerializer(CategoryDto.serializer()),
-                store = store,
-                json = json,
-            ) { api.categories() }
-            categories = result.value
-            message = result.warning
-        } catch (e: ResponseException) {
-            message = e.message ?: "Could not load registration categories."
-        } catch (e: IOException) {
-            message = e.message ?: "Connect once to load registration categories for offline use."
-        }
+        loadCategories()
         try {
             val result = cached(
                 key = "reference.options.education-levels",
@@ -170,15 +474,15 @@ fun SharedRegistrationApp(
             ) { api.options("education-levels") }
             educationOptions = result.value.options.orEmpty()
         } catch (_: ResponseException) {
-            if (educationOptions.isEmpty()) message = "Could not load education choices. Connect before registering a farmer."
+            // The education level can then be typed.
         } catch (_: IOException) {
-            if (educationOptions.isEmpty()) message = "Connect once to load farmer education choices for offline use."
+            // The education level can then be typed.
         }
     }
 
-    // Sign-in and the farms are their own full screen: inside the scrolling column below, their own scrolling
-    // column was measured with an endless height, which crashes the app on iOS.
-    if (step == null && showManagement) {
+    // Sign-in and the farms are their own full screen: inside a scrolling column, their own scrolling column was
+    // measured with an endless height, which crashes the app on iOS.
+    if (showManagement) {
         MworoziTheme {
             SharedFarmerManagement(api, store, farmQueue) { showManagement = false }
         }
@@ -186,517 +490,394 @@ fun SharedRegistrationApp(
     }
 
     MworoziTheme {
-        Scaffold { insets ->
-            Column(
-                modifier = Modifier.fillMaxSize().padding(insets).verticalScroll(rememberScrollState()).padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column {
-                        Text("MWOROZI", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                        Text("Farm registration", style = MaterialTheme.typography.headlineSmall)
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("${queued.count { it.status == RegistrationQueueStatus.PENDING }} saved offline")
-                        onExit?.let { exit ->
-                            TextButton(onClick = exit) { Text("Exit") }
-                        }
-                    }
-                }
-
-                if (step == null) {
-                    Text(
-                        "Register your farm in a few steps. Your progress is saved on this device before it is sent.",
-                        style = MaterialTheme.typography.bodyLarge,
-                    )
-                    OutlinedButton(
-                        onClick = { showManagement = true },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text("My farms and records")
-                    }
-                    Button(
-                        onClick = {
-                            message = null
-                            step = RegistrationStep.CATEGORY
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text("Start farm registration")
-                    }
-                    message?.let { NoticeCard(it) }
-                    Text("Saved registrations", style = MaterialTheme.typography.titleLarge)
-                    if (queued.isEmpty()) {
-                        Text("No registrations saved on this phone yet.")
-                    } else {
-                        queued.forEach { item ->
-                            Card(modifier = Modifier.fillMaxWidth()) {
-                                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Text(item.displayName, style = MaterialTheme.typography.titleMedium)
-                                    Text("${item.category} · ${item.role}")
-                                    Text(item.lastError ?: item.status.name, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                            }
-                        }
-                    }
-                    OutlinedButton(
-                        onClick = {
-                            scope.launch {
-                                busy = true
-                                try {
-                                    val result = outboxSync.syncPending()
-                                    refreshOutbox()
-                                    message = when {
-                                        result.needsCheck > 0 -> "Some registrations may already be on the portal. Check before retrying."
-                                        result.failed > 0 -> "Some registrations need corrections. Open each item to check its status."
-                                        result.waiting > 0 -> "Still offline. Your registrations remain saved on this device."
-                                        result.sent > 0 -> "Registrations sent successfully."
-                                        else -> "There are no registrations waiting to send."
-                                    }
-                                } catch (e: IllegalStateException) {
-                                    message = e.message ?: "Could not sync saved registrations."
-                                } finally {
-                                    busy = false
-                                }
-                            }
-                        },
-                        enabled = !busy && queued.any { it.status == RegistrationQueueStatus.PENDING },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(if (busy) "Syncing…" else "Sync saved registrations")
-                    }
-                } else {
-                    val steps = RegistrationStep.entries
-                    Text("Step ${steps.indexOf(step) + 1} of ${steps.size} · ${step?.title}")
-                    LinearProgressIndicator(
-                        progress = { (steps.indexOf(step) + 1).toFloat() / steps.size },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    message?.let { NoticeCard(it) }
-                    when (step) {
-                        RegistrationStep.CATEGORY -> CategoryStep(
-                            categories = categories,
-                            selectedCategory = category,
-                            selectedRole = role,
-                            onCategory = { selected ->
-                                category = selected
-                                role = null
-                                questions = emptyList()
-                                associations = emptyList()
-                                message = null
-                            },
-                            onRole = { selected ->
-                                role = selected
-                                val chosenCategory = category
-                                if (chosenCategory != null) {
-                                    scope.launch {
-                                        busy = true
-                                        message = null
-                                        try {
-                                            val result = cached(
-                                                key = "reference.questions.${chosenCategory.code}.${selected.code}",
-                                                serializer = ListSerializer(QuestionDto.serializer()),
-                                                store = store,
-                                                json = json,
-                                            ) { api.questions(chosenCategory.code, selected.code) }
-                                            questions = result.value
-                                            message = result.warning
-                                        } catch (e: ResponseException) {
-                                            message = e.message ?: "Could not load questions for this role."
-                                        } catch (e: IOException) {
-                                            message = e.message ?: "Connect once to load questions for this role."
-                                        } finally {
-                                            busy = false
-                                        }
-                                    }
-                                }
-                            },
-                        )
-                        RegistrationStep.PERSON -> PersonStep(
-                            firstName, { firstName = it },
-                            lastName, { lastName = it },
-                            phone, { phone = it.filter { c -> c.isDigit() }.take(10) },
-                            email, { email = it },
-                            password, { password = it },
-                            nationalId, { nationalId = it.filter { c -> c.isDigit() }.take(16) },
-                            gender, { gender = it },
-                            dateOfBirth, { dateOfBirth = it },
-                            educationLevel, { educationLevel = it },
-                            educationOptions,
-                            hasDisability, { hasDisability = it },
-                            isAssociationMember, { value ->
-                                isAssociationMember = value
-                                if (value && category != null) {
-                                    scope.launch {
-                                        val chosenCategory = category ?: return@launch
-                                        try {
-                                            val result = cached(
-                                                key = "reference.associations.${chosenCategory.code}",
-                                                serializer = ListSerializer(AssociationDto.serializer()),
-                                                store = store,
-                                                json = json,
-                                            ) { api.associations(chosenCategory.code) }
-                                            associations = result.value
-                                            message = result.warning
-                                        } catch (e: ResponseException) {
-                                            message = e.message ?: "Could not load associations."
-                                        } catch (e: IOException) {
-                                            message = e.message ?: "Connect once to load association choices."
-                                        }
-                                    }
-                                }
-                            },
-                            associations, association, { association = it },
-                            otherAssociation, { otherAssociation = it },
-                            memberId, { memberId = it },
-                            rdbRegistered, { rdbRegistered = it },
-                            tin, { tin = it },
-                            isFarmer = role?.type == "FARMER",
-                        )
-                        RegistrationStep.FARM -> FarmStep(
-                            api = api,
-                            store = store,
-                            json = json,
-                            sites = sites,
-                            onSites = { sites = it },
-                            questions = questions,
-                        )
-                        RegistrationStep.REVIEW -> ReviewStep(
-                            firstName = "$firstName $lastName".trim(),
-                            category = category?.name.orEmpty(),
-                            role = role?.title.orEmpty(),
-                            sites = sites,
-                            declaration = declaration,
-                            onDeclaration = { declaration = it },
-                        )
-                        null -> Unit
-                    }
-
-                    message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        OutlinedButton(
-                            onClick = {
-                                message = null
-                                step = when (step) {
-                                    RegistrationStep.CATEGORY -> null
-                                    RegistrationStep.PERSON -> RegistrationStep.CATEGORY
-                                    RegistrationStep.FARM -> RegistrationStep.PERSON
-                                    RegistrationStep.REVIEW -> RegistrationStep.FARM
-                                    null -> null
-                                }
-                            },
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Text(if (step == RegistrationStep.CATEGORY) "Cancel" else "Back")
-                        }
-                        Button(
-                            onClick = {
-                                val current = step ?: return@Button
-                                val problems = validateStep(
-                                    current, category, role, firstName, lastName, phone, email, password,
-                                    nationalId, gender, dateOfBirth, educationLevel, isAssociationMember,
-                                    association, otherAssociation, rdbRegistered, tin,
-                                    sites, questions, declaration,
-                                )
-                                if (problems.isNotEmpty()) {
-                                    message = problems.joinToString("\n")
-                                } else if (current == RegistrationStep.REVIEW) {
-                                    scope.launch {
-                                        busy = true
-                                        try {
-                                            val person = PersonDto(
-                                                lastName = lastName.trim(),
-                                                firstName = firstName.trim(),
-                                                phone = RegistrationValidation.normalizePhone(phone) ?: phone.trim(),
-                                                email = email.trim(),
-                                                nationalId = nationalId.trim().ifBlank { null },
-                                                gender = gender,
-                                                dateOfBirth = dateOfBirth.trim().ifBlank { null },
-                                                educationLevel = educationLevel.trim().ifBlank { null },
-                                                hasDisability = if (role?.type == "FARMER") hasDisability else null,
-                                                password = password,
-                                            )
-                                            val membership = MembershipDto(
-                                                isAssociationMember = isAssociationMember,
-                                                association = association.ifBlank { null },
-                                                otherAssociationName = otherAssociation.ifBlank { null },
-                                                associationMemberId = memberId.ifBlank { null },
-                                                rdbRegistered = rdbRegistered,
-                                                tin = tin.ifBlank { null },
-                                            )
-                                            val queuedRegistration = QueuedRegistration(
-                                                category = category!!.code,
-                                                role = role!!.code,
-                                                person = person,
-                                                membership = membership,
-                                                sites = sites.map { site ->
-                                                    QueuedSite(
-                                                        name = site.name.trim(),
-                                                        villageId = site.village?.id,
-                                                        upi = site.upi.trim().ifBlank { null },
-                                                        latitude = site.latitude.toDouble(),
-                                                        longitude = site.longitude.toDouble(),
-                                                        answers = buildAnswers(questions, site.answers),
-                                                    )
-                                                },
-                                                declaration = true,
-                                            )
-                                            val now = currentTimestampMillis()
-                                            val registrationId = newIdentifier()
-                                            registrations.enqueue(
-                                                QueuedRegistrationItem(
-                                                    id = registrationId,
-                                                    displayName = "${firstName.trim()} ${lastName.trim()}".trim(),
-                                                    category = category!!.code,
-                                                    role = role!!.code,
-                                                    payload = json.encodeToString(QueuedRegistration.serializer(), queuedRegistration),
-                                                    createdAt = now,
-                                                ),
-                                            )
-                                            outboxSync.syncPending()
-                                            queued = registrations.all()
-                                            message = if (queued.firstOrNull { it.id == registrationId }?.status == RegistrationQueueStatus.SENT) {
-                                                "Registration saved and sent."
-                                            } else {
-                                                "Registration saved on this device. It will sync when a connection is available."
-                                            }
-                                            step = null
-                                            resetRegistration(
-                                                onReset = {
-                                                    category = null
-                                                    role = null
-                                                    questions = emptyList()
-                                                    firstName = ""
-                                                    lastName = ""
-                                                    phone = ""
-                                                    email = ""
-                                                    password = ""
-                                                    nationalId = ""
-                                                    sites = listOf(SiteDraft(newIdentifier()))
-                                                    declaration = false
-                                                },
-                                            )
-                                        } catch (e: IllegalArgumentException) {
-                                            message = e.message ?: "The registration could not be saved."
-                                        } catch (e: IllegalStateException) {
-                                            message = e.message ?: "The registration was saved but could not be sent."
-                                        } finally {
-                                            busy = false
-                                        }
-                                    }
-                                } else {
-                                    message = null
-                                    step = when (current) {
-                                        RegistrationStep.CATEGORY -> RegistrationStep.PERSON
-                                        RegistrationStep.PERSON -> RegistrationStep.FARM
-                                        RegistrationStep.FARM -> RegistrationStep.REVIEW
-                                        RegistrationStep.REVIEW -> null
-                                    }
-                                }
-                            },
-                            enabled = !busy && (step != RegistrationStep.CATEGORY || !categories.isEmpty()),
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            if (busy) CircularProgressIndicator()
-                            else Text(if (step == RegistrationStep.REVIEW) "Save offline" else "Continue")
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun CategoryStep(
-    categories: List<CategoryDto>,
-    selectedCategory: CategoryDto?,
-    selectedRole: RoleDto?,
-    onCategory: (CategoryDto) -> Unit,
-    onRole: (RoleDto) -> Unit,
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Choose the type of farming, then your role.", style = MaterialTheme.typography.bodyLarge)
-        categories.forEach { item ->
-            SelectionCard(item.name, item.description, selectedCategory?.code == item.code) { onCategory(item) }
-        }
-        selectedCategory?.roles.orEmpty().forEach { item ->
-            SelectionCard(item.title, item.description, selectedRole?.code == item.code) { onRole(item) }
-        }
-    }
-}
-
-@Composable
-private fun PersonStep(
-    firstName: String, onFirstName: (String) -> Unit,
-    lastName: String, onLastName: (String) -> Unit,
-    phone: String, onPhone: (String) -> Unit,
-    email: String, onEmail: (String) -> Unit,
-    password: String, onPassword: (String) -> Unit,
-    nationalId: String, onNationalId: (String) -> Unit,
-    gender: String?, onGender: (String?) -> Unit,
-    dateOfBirth: String, onDateOfBirth: (String) -> Unit,
-    educationLevel: String, onEducationLevel: (String) -> Unit,
-    educationOptions: List<OptionDto>,
-    hasDisability: Boolean, onDisability: (Boolean) -> Unit,
-    isMember: Boolean, onMember: (Boolean) -> Unit,
-    associations: List<AssociationDto>, association: String, onAssociation: (String) -> Unit,
-    otherAssociation: String, onOtherAssociation: (String) -> Unit,
-    memberId: String, onMemberId: (String) -> Unit,
-    rdbRegistered: Boolean, onRdb: (Boolean) -> Unit,
-    tin: String, onTin: (String) -> Unit,
-    isFarmer: Boolean,
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("Your details", style = MaterialTheme.typography.titleLarge)
-        SharedField("First name", firstName, onFirstName)
-        SharedField("Last name", lastName, onLastName)
-        SharedField("Rwandan phone", phone, onPhone, KeyboardType.Phone)
-        SharedField("Email", email, onEmail, KeyboardType.Email)
-        SharedField("Password", password, onPassword, KeyboardType.Password, password = true)
-        if (isFarmer) {
-            SharedField("National ID (16 digits)", nationalId, onNationalId, KeyboardType.Number)
-            Text("Gender")
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("FEMALE", "MALE").forEach { value ->
-                    FilterChip(gender == value, onClick = { onGender(value) }, label = { Text(value.lowercase().replaceFirstChar { it.uppercase() }) })
-                }
-            }
-            SharedField("Date of birth (YYYY-MM-DD)", dateOfBirth, onDateOfBirth)
-            if (educationOptions.isEmpty()) {
-                SharedField("Education level", educationLevel, onEducationLevel)
+        Column(Modifier.fillMaxSize().background(Color.White).windowInsetsPadding(WindowInsets.safeDrawing)) {
+            RegHeader(
+                onSignIn = {
+                    problems = emptyList()
+                    if (submitted != null) startOver()
+                    showManagement = true
+                },
+                onExit = onExit,
+            )
+            val done = submitted
+            if (done != null) {
+                SubmittedPanel(
+                    summary = done,
+                    modifier = Modifier.weight(1f),
+                    onSignIn = {
+                        startOver()
+                        showManagement = true
+                    },
+                    onAnother = ::startOver,
+                )
             } else {
-                Text("Education level")
-                educationOptions.forEach { option ->
-                    FilterChip(
-                        selected = educationLevel == option.value,
-                        onClick = { onEducationLevel(option.value) },
-                        label = { Text(option.label) },
-                    )
-                }
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(hasDisability, onCheckedChange = onDisability)
-                Text("I have a disability")
-            }
-        }
-        Text("Membership and business details", style = MaterialTheme.typography.titleMedium)
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(isMember, onCheckedChange = onMember)
-            Text("I belong to an association")
-        }
-        if (isMember) {
-            associations.forEach { item ->
-                FilterChip(
-                    selected = association == item.code,
-                    onClick = { onAssociation(item.code) },
-                    label = { Text(item.name) },
+                RegistrationSteps(
+                    form = form,
+                    problems = problems,
+                    notice = notice,
+                    busy = busy,
+                    categories = categories,
+                    loadingCategories = loadingCategories,
+                    categoryError = categoryError,
+                    educationOptions = educationOptions,
+                    queued = queued,
+                    api = api,
+                    store = store,
+                    json = json,
+                    onRetryCategories = ::loadCategories,
+                    onLoadQuestions = ::loadQuestions,
+                    onLoadAssociations = ::loadAssociations,
+                    onSendNow = ::sendNow,
+                    onProblems = { problems = it },
+                    onSubmit = ::submit,
                 )
             }
-            SharedField("Other association name (if not listed)", otherAssociation, onOtherAssociation)
-            SharedField("Association member ID", memberId, onMemberId)
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(rdbRegistered, onCheckedChange = onRdb)
-            Text("My business is registered with RDB")
-        }
-        if (rdbRegistered) SharedField("TIN", tin, onTin)
     }
 }
 
+/** The page of the current step, and the bar with Back and Next under it. */
 @Composable
-private fun FarmStep(
+private fun ColumnScope.RegistrationSteps(
+    form: RegistrationForm,
+    problems: List<String>,
+    notice: String?,
+    busy: Boolean,
+    categories: List<CategoryDto>,
+    loadingCategories: Boolean,
+    categoryError: String?,
+    educationOptions: List<OptionDto>,
+    queued: List<QueuedRegistrationItem>,
     api: MworoziHttpApi,
     store: KeyValueStore,
     json: Json,
-    sites: List<SiteDraft>,
-    onSites: (List<SiteDraft>) -> Unit,
-    questions: List<QuestionDto>,
+    onRetryCategories: () -> Unit,
+    onLoadQuestions: (RegistrationForm, CategoryDto, RoleDto) -> Unit,
+    onLoadAssociations: (RegistrationForm) -> Unit,
+    onSendNow: () -> Unit,
+    onProblems: (List<String>) -> Unit,
+    onSubmit: () -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("Farm and production sites", style = MaterialTheme.typography.titleLarge)
-        sites.forEachIndexed { index, site ->
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-            ) {
-                Column(
-                    Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Text("Site ${index + 1}", style = MaterialTheme.typography.titleMedium)
-                    SharedField(
-                        "Farm/site name",
-                        site.name,
-                        onValue = { value -> onSites(sites.updated(index) { it.copy(name = value) }) },
-                    )
-                    key(site.id) {
-                        VillagePicker(api, store, json, site.village) { value ->
-                            onSites(sites.updated(index) { it.copy(village = value) })
-                        }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        SharedField("Latitude", site.latitude, { value ->
-                            onSites(sites.updated(index) { it.copy(latitude = value) })
-                        }, KeyboardType.Decimal, Modifier.weight(1f))
-                        SharedField("Longitude", site.longitude, { value ->
-                            onSites(sites.updated(index) { it.copy(longitude = value) })
-                        }, KeyboardType.Decimal, Modifier.weight(1f))
-                    }
-                    SharedField(
-                        "UPI (optional)",
-                        site.upi,
-                        onValue = { value -> onSites(sites.updated(index) { it.copy(upi = value) }) },
-                    )
-                    val answers = answerElements(questions, site.answers)
-                    questions.forEach { question ->
-                        if (RegistrationValidation.isAsked(question, answers)) {
-                            QuestionInput(question, site.answers[question.key].orEmpty()) { value ->
-                                onSites(sites.updated(index) { draft ->
-                                    draft.copy(answers = draft.answers + (question.key to value))
-                                })
+    val f = form
+    val scroll = rememberScrollState()
+    LaunchedEffect(f, f.step) { scroll.scrollTo(0) }
+    LaunchedEffect(problems) { if (problems.isNotEmpty()) scroll.animateScrollTo(0) }
+    // The only scrolling column on the page: the steps below never scroll on their own.
+    Column(
+        Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll).padding(horizontal = 16.dp, vertical = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        RegStepHeading(f.step.ordinal, RegistrationStep.entries.size, f.step.title, f.step.lead)
+        RegProblems(problems)
+        notice?.let { RegNotice(it) }
+        // Each step slides in from the side it comes from (forward: right, back: left).
+        AnimatedContent(
+            targetState = f.step,
+            transitionSpec = {
+                val forward = targetState.ordinal > initialState.ordinal
+                (slideInHorizontally(tween(260)) { if (forward) it / 5 else -it / 5 } + fadeIn(tween(260))) togetherWith
+                    (slideOutHorizontally(tween(260)) { if (forward) -it / 5 else it / 5 } + fadeOut(tween(180)))
+            },
+            label = "step",
+        ) { target ->
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                when (target) {
+                    RegistrationStep.ROLE -> RoleStep(
+                        form = f,
+                        categories = categories,
+                        loading = loadingCategories,
+                        error = categoryError,
+                        onRetry = onRetryCategories,
+                        onCategory = { chosen ->
+                            if (f.category?.code != chosen.code) {
+                                f.category = chosen
+                                f.role = null
+                                f.questions = emptyList()
+                                f.associations = emptyList()
+                                f.association = ""
+                                f.helpers = emptyList()
+                                f.sites = f.sites.map { it.copy(answers = emptyMap()) }
+                                onProblems(emptyList())
+                                if (f.isMember == true) onLoadAssociations(f)
                             }
-                        }
-                    }
-                    if (sites.size > 1) {
-                        TextButton(onClick = { onSites(sites.filterIndexed { siteIndex, _ -> siteIndex != index }) }) {
-                            Text("Remove site")
-                        }
-                    }
+                        },
+                        onRole = { chosen ->
+                            val chosenCategory = f.category
+                            if (chosenCategory != null && f.role?.code != chosen.code) {
+                                f.role = chosen
+                                f.questions = emptyList()
+                                onProblems(emptyList())
+                                onLoadQuestions(f, chosenCategory, chosen)
+                            }
+                        },
+                        queued = queued,
+                        busy = busy,
+                        onSendNow = onSendNow,
+                    )
+                    RegistrationStep.ABOUT -> AboutStep(
+                        form = f,
+                        educationOptions = educationOptions,
+                        onMember = { value ->
+                            f.isMember = value
+                            if (value && f.associations.isEmpty()) onLoadAssociations(f)
+                        },
+                    )
+                    RegistrationStep.SITES -> SitesStep(form = f, api = api, store = store, json = json)
+                    RegistrationStep.REVIEW -> ReviewStep(
+                        form = f,
+                        educationOptions = educationOptions,
+                        onGoTo = { step ->
+                            onProblems(emptyList())
+                            f.step = step
+                        },
+                    )
                 }
             }
         }
-        OutlinedButton(
-            onClick = { onSites(sites + SiteDraft(newIdentifier())) },
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text("Add another site")
+        Spacer(Modifier.height(8.dp))
+    }
+    RegBottomBar(
+        first = f.step == RegistrationStep.ROLE,
+        last = f.step == RegistrationStep.REVIEW,
+        busy = busy,
+        onBack = {
+            onProblems(emptyList())
+            RegistrationStep.entries.getOrNull(f.step.ordinal - 1)?.let { f.step = it }
+        },
+        onNext = {
+            if (f.step == RegistrationStep.REVIEW) {
+                onSubmit()
+            } else {
+                val found = validate(f.step, f)
+                onProblems(found)
+                if (found.isEmpty()) {
+                    val next = RegistrationStep.entries[f.step.ordinal + 1]
+                    if (next == RegistrationStep.ABOUT && f.isMember == true && f.associations.isEmpty()) onLoadAssociations(f)
+                    f.step = next
+                }
+            }
+        },
+    )
+}
+
+// ---- Step 1: what do you do ----
+
+@Composable
+private fun RoleStep(
+    form: RegistrationForm,
+    categories: List<CategoryDto>,
+    loading: Boolean,
+    error: String?,
+    onRetry: () -> Unit,
+    onCategory: (CategoryDto) -> Unit,
+    onRole: (RoleDto) -> Unit,
+    queued: List<QueuedRegistrationItem>,
+    busy: Boolean,
+    onSendNow: () -> Unit,
+) {
+    if (loading && categories.isEmpty()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            CircularProgressIndicator(Modifier.size(18.dp), color = RegBlue, strokeWidth = 2.dp)
+            Text("Loading the categories…", fontSize = 13.sp, color = RegMuted, modifier = Modifier.padding(start = 10.dp))
+        }
+    }
+    if (error != null && categories.isEmpty()) {
+        Text(error, fontSize = 13.sp, color = RegError)
+        RegSecondaryButton("Try again", onRetry)
+    }
+
+    if (categories.isNotEmpty()) {
+        RegCard {
+            RegCardHeading("Category", "You can add another later.")
+            categories.forEach { category ->
+                val selected = form.category?.code == category.code
+                RegChoiceRow(
+                    selected = selected,
+                    title = category.name,
+                    description = category.description,
+                    icon = { RegCategoryGlyph(category.code, if (selected) RegBlue else RegBlueText) },
+                    onClick = { onCategory(category) },
+                )
+            }
+        }
+    }
+
+    val category = form.category
+    val roles = category?.roles.orEmpty()
+    if (category != null && roles.isNotEmpty()) {
+        RegCard {
+            RegCardHeading("Role", "Your role in the ${category.name.lowercase()} value chain.")
+            roles.forEach { role ->
+                RegChoiceRow(
+                    selected = form.role?.code == role.code,
+                    title = role.title,
+                    description = role.description,
+                    onClick = { onRole(role) },
+                )
+            }
+        }
+    }
+
+    if (queued.isNotEmpty()) OutboxCard(queued, busy, onSendNow)
+}
+
+/** The registrations kept on this phone, with their status, and Send now while some are waiting. */
+@Composable
+private fun OutboxCard(queued: List<QueuedRegistrationItem>, busy: Boolean, onSendNow: () -> Unit) {
+    RegCard {
+        RegCardHeading("Saved on this phone", "Registrations stay here until they reach the server.")
+        queued.take(6).forEach { item ->
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(item.displayName.ifBlank { "Registration" }, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = RegInk)
+                    Text("${item.category} · ${item.role}", fontSize = 12.sp, color = RegMuted)
+                    item.lastError?.takeIf { item.status != RegistrationQueueStatus.SENT }?.let {
+                        Text(it, fontSize = 12.sp, lineHeight = 16.sp, color = RegMuted)
+                    }
+                }
+                val (label, color) = when (item.status) {
+                    RegistrationQueueStatus.SENT -> "Sent" to RegOkText
+                    RegistrationQueueStatus.PENDING -> "Waiting" to Color(0xFFB45309)
+                    RegistrationQueueStatus.SENDING -> "Sending" to RegBlueText
+                    RegistrationQueueStatus.FAILED -> "Needs changes" to RegError
+                    RegistrationQueueStatus.NEEDS_CHECK -> "Check portal" to RegError
+                }
+                Text(label, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = color)
+            }
+        }
+        if (queued.any { it.status == RegistrationQueueStatus.PENDING }) {
+            RegSecondaryButton(if (busy) "Sending…" else "Send now", onSendNow, Modifier.fillMaxWidth(), enabled = !busy)
         }
     }
 }
 
+// ---- Step 2: about you ----
+
 @Composable
-private fun VillagePicker(
-    api: MworoziHttpApi,
-    store: KeyValueStore,
-    json: Json,
-    village: AdminAreaDto?,
-    onVillage: (AdminAreaDto?) -> Unit,
-) {
+private fun AboutStep(form: RegistrationForm, educationOptions: List<OptionDto>, onMember: (Boolean) -> Unit) {
+    RegCard {
+        RegCardHeading("Your details", "Used to sign in and to follow your registration.")
+        RegField("First name", form.firstName, { form.firstName = it })
+        RegField("Last name", form.lastName, { form.lastName = it })
+        RegField(
+            "Phone (07…)",
+            form.phone,
+            { form.phone = it.filter { c -> c.isDigit() }.take(10) },
+            keyboard = KeyboardType.Phone,
+            placeholder = "0787358142",
+            supporting = "10 digits, e.g. 0787358142",
+        )
+        RegField("Email", form.email, { form.email = it.trim() }, keyboard = KeyboardType.Email, placeholder = "name@example.com")
+        RegField(
+            "Password (12+ characters, letters and a number)",
+            form.password,
+            { form.password = it },
+            password = true,
+            supporting = "Must not contain your name.",
+        )
+        RegField("Type it again", form.passwordAgain, { form.passwordAgain = it }, password = true)
+    }
+
+    if (form.isFarmer) {
+        RegCard {
+            RegCardHeading("Farmer details", "Required for farmers.")
+            RegField(
+                "National ID (16 digits)",
+                form.nationalId,
+                { form.nationalId = it.filter { c -> c.isDigit() }.take(16) },
+                keyboard = KeyboardType.Number,
+            )
+            Column {
+                RegLabel("Gender")
+                RegRadioRow(form.gender == "FEMALE", "Female") { form.gender = "FEMALE" }
+                RegRadioRow(form.gender == "MALE", "Male") { form.gender = "MALE" }
+            }
+            RegField("Date of birth (YYYY-MM-DD)", form.dateOfBirth, { form.dateOfBirth = it }, placeholder = "1990-05-14")
+            if (educationOptions.isEmpty()) {
+                RegField("Education level", form.educationLevel, { form.educationLevel = it })
+            } else {
+                Column {
+                    RegLabel("Education level")
+                    educationOptions.forEach { option ->
+                        RegRadioRow(form.educationLevel == option.value, option.label, option.hint) { form.educationLevel = option.value }
+                    }
+                }
+            }
+            RegYesNo("Do you have a disability?", form.hasDisability) { form.hasDisability = it }
+        }
+    }
+
+    RegCard {
+        RegCardHeading("Association", "Members are reviewed by their association. Others are reviewed by RAB.")
+        RegYesNo("Are you a member of an association?", form.isMember, onMember)
+        if (form.isMember == true) {
+            if (form.loadingAssociations && form.associations.isEmpty()) {
+                Text("Loading…", fontSize = 12.sp, color = RegMuted)
+            }
+            if (form.associations.isNotEmpty()) {
+                Column {
+                    RegLabel("Your association")
+                    form.associations.forEach { item ->
+                        RegRadioRow(form.association == item.code, item.name) { form.association = item.code }
+                    }
+                }
+            }
+            RegField(
+                "Other association (optional, if not listed)",
+                form.otherAssociation,
+                { form.otherAssociation = it },
+            )
+            RegField(
+                "Member ID (optional)",
+                form.memberId,
+                { form.memberId = it },
+                placeholder = "e.g. RPFA-0412",
+                supporting = "On your association membership card.",
+            )
+        }
+    }
+
+    RegCard {
+        RegCardHeading("Business")
+        RegYesNo("Is your farm or business registered with RDB?", form.rdbRegistered) { form.rdbRegistered = it }
+        if (form.rdbRegistered == true) {
+            RegField(
+                "TIN (9 digits)",
+                form.tin,
+                { form.tin = it.filter { c -> c.isDigit() }.take(9) },
+                keyboard = KeyboardType.Number,
+                placeholder = "102345671",
+                supporting = "From your RDB registration.",
+            )
+        }
+    }
+}
+
+// ---- Step 3: farms or sites ----
+
+@Composable
+private fun SitesStep(form: RegistrationForm, api: MworoziHttpApi, store: KeyValueStore, json: Json) {
     val scope = rememberCoroutineScope()
-    var path by remember { mutableStateOf<List<AdminAreaDto>>(emptyList()) }
+    var openSelect by remember { mutableStateOf<Pair<Int, String>?>(null) }
     var options by remember { mutableStateOf<List<AdminAreaDto>>(emptyList()) }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
 
-    fun loadChildren(parent: AdminAreaDto?) {
+    fun updateSite(index: Int, change: (SiteDraft) -> SiteDraft) {
+        form.sites = form.sites.mapIndexed { i, site -> if (i == index) change(site) else site }
+    }
+
+    fun open(siteIndex: Int, level: String) {
+        val site = form.sites.getOrNull(siteIndex) ?: return
+        val levelIndex = LEVELS.indexOf(level)
+        val parent = LEVELS.getOrNull(levelIndex - 1)?.let { site.areas[it] }
+        if (levelIndex > 0 && parent == null) return
+        val request = siteIndex to level
+        openSelect = request
+        options = emptyList()
+        loading = true
+        error = null
         scope.launch {
-            loading = true
-            error = null
             try {
                 val result = if (parent == null) {
                     cached(
@@ -713,240 +894,525 @@ private fun VillagePicker(
                         json = json,
                     ) { api.children(parent.id) }
                 }
-                options = result.value
-                error = result.warning
+                if (openSelect == request) {
+                    options = result.value
+                    error = result.warning
+                }
             } catch (e: ResponseException) {
-                options = emptyList()
-                error = e.message ?: "Could not load villages."
+                if (openSelect == request) error = "Could not load the areas. Try again."
             } catch (e: IOException) {
-                options = emptyList()
-                error = e.message ?: "Connect once to load village choices."
+                if (openSelect == request) error = "No connection. Connect once to load the areas for offline use."
             } finally {
-                loading = false
+                if (openSelect == request) loading = false
             }
         }
     }
 
-    LaunchedEffect(Unit) {
-        if (options.isEmpty()) loadChildren(null)
-    }
-
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Village", style = MaterialTheme.typography.titleSmall)
-        if (village != null) {
-            SelectionCard(village.name, "Selected farm village", selected = true) {
-                onVillage(village)
-            }
-            TextButton(
-                onClick = {
-                    onVillage(null)
-                    path = emptyList()
-                    loadChildren(null)
-                },
-            ) {
-                Text("Choose a different village")
-            }
-        } else {
-            if (path.isNotEmpty()) {
-                Text(path.joinToString(" › ") { it.name }, style = MaterialTheme.typography.bodySmall)
-                TextButton(
-                    onClick = {
-                        path = path.dropLast(1)
-                        loadChildren(path.lastOrNull())
-                    },
-                ) {
-                    Text("Back to previous area")
-                }
-            }
-            if (loading) {
-                CircularProgressIndicator()
-            } else {
-                options.forEach { area ->
-                    OutlinedButton(
-                        onClick = {
-                            if (area.level.equals("VILLAGE", ignoreCase = true)) {
-                                onVillage(area)
-                            } else {
-                                path = path + area
-                                loadChildren(area)
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(area.name)
+    form.sites.forEachIndexed { index, site ->
+        key(site.id) {
+            SiteCard(
+                form = form,
+                index = index,
+                site = site,
+                onChange = { change -> updateSite(index, change) },
+                onOpenSelect = { level -> open(index, level) },
+                onRemove = {
+                    form.sites = form.sites.filterIndexed { i, _ -> i != index }
+                    // Data managers keep pointing at the same sites.
+                    form.helpers = form.helpers.map { h ->
+                        h.copy(sites = h.sites.filter { it != index }.map { if (it > index) it - 1 else it }.toSet())
                     }
+                },
+            )
+        }
+    }
+    RegSecondaryButton(
+        if (form.isApiary) "+ Add another apiary" else "+ Add another site",
+        { form.sites = form.sites + SiteDraft(newIdentifier()) },
+        Modifier.fillMaxWidth(),
+    )
+
+    openSelect?.let { (siteIndex, level) ->
+        RegAreaDialog(
+            title = LEVEL_NAMES.getValue(level),
+            options = options,
+            loading = loading,
+            error = error,
+            onPick = { area ->
+                val levelIndex = LEVELS.indexOf(level)
+                updateSite(siteIndex) { s ->
+                    // Changing a level clears the levels below it.
+                    s.copy(areas = s.areas.filterKeys { LEVELS.indexOf(it) < levelIndex } + (level to area))
+                }
+                openSelect = null
+            },
+            onDismiss = { openSelect = null },
+        )
+    }
+}
+
+@Composable
+private fun SiteCard(
+    form: RegistrationForm,
+    index: Int,
+    site: SiteDraft,
+    onChange: ((SiteDraft) -> SiteDraft) -> Unit,
+    onOpenSelect: (String) -> Unit,
+    onRemove: () -> Unit,
+) {
+    RegCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier.size(22.dp).background(Color(0xFFF4F4F5), RoundedCornerShape(5.dp)).border(1.dp, RegLine, RoundedCornerShape(5.dp)),
+                contentAlignment = Alignment.Center,
+            ) { Text("${index + 1}", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = Color(0xFF3F3F46)) }
+            Text(
+                when {
+                    form.sites.size > 1 -> "Site ${index + 1}"
+                    form.isApiary -> "Your apiary"
+                    else -> "Your farm or site"
+                },
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = RegInk,
+                modifier = Modifier.weight(1f).padding(start = 10.dp),
+            )
+            if (form.sites.size > 1) {
+                TextButton(onClick = onRemove) { Text("Remove", fontSize = 13.sp, color = RegError) }
+            }
+        }
+        RegField("Name", site.name, { v -> onChange { it.copy(name = v) } }, placeholder = if (form.isApiary) "e.g. Nyungwe apiary" else "e.g. Kigarama farm")
+        val upiGood = upiOk(site.upi)
+        RegField(
+            "UPI (optional)",
+            site.upi,
+            { v -> onChange { it.copy(upi = v) } },
+            placeholder = "4/03/02/05/1187",
+            supporting = if (upiGood) "From the land title, if registered." else "A UPI looks like 4/03/02/05/1187.",
+            isError = !upiGood,
+        )
+
+        RegCardHeading("Location", "Down to the village, then the GPS position.")
+        LEVELS.forEachIndexed { i, level ->
+            val parent = LEVELS.getOrNull(i - 1)
+            val enabled = parent == null || site.areas[parent] != null
+            RegSelectField(
+                label = LEVEL_NAMES.getValue(level),
+                value = site.areas[level]?.name.orEmpty(),
+                placeholder = if (enabled) "Choose" else "${LEVEL_NAMES.getValue(parent!!)} first",
+                enabled = enabled,
+                onClick = { onOpenSelect(level) },
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            // Plain keyboard: the decimal pad on iPhone has no minus sign, and latitudes in Rwanda are negative.
+            RegField(
+                "Latitude",
+                site.latitude,
+                { v -> onChange { it.copy(latitude = v.trim()) } },
+                modifier = Modifier.weight(1f),
+                placeholder = "-1.944000",
+            )
+            RegField(
+                "Longitude",
+                site.longitude,
+                { v -> onChange { it.copy(longitude = v.trim()) } },
+                modifier = Modifier.weight(1f),
+                placeholder = "30.061900",
+            )
+        }
+        Text("From a GPS device or a map app, in decimal degrees.", fontSize = 12.sp, color = RegMuted)
+        site.village?.centre?.let { centre ->
+            RegSecondaryButton(
+                "Use the centre of ${site.village?.name}",
+                { onChange { it.copy(latitude = centre.lat.toString(), longitude = centre.lng.toString()) } },
+                Modifier.fillMaxWidth(),
+            )
+        }
+
+        val answers = answerElements(form.questions, site.answers)
+        form.questions.filter { RegistrationValidation.isAsked(it, answers) }.forEach { question ->
+            // Poultry: chicks are chicken types only; other poultry is turkeys and ducks (as the design).
+            val allowed = POULTRY_PRODUCTIONS[site.answers["poultryType"]]
+            val shown = if (question.key == "productions" && allowed != null) {
+                question.copy(options = question.options.orEmpty().filter { it.value in allowed })
+            } else {
+                question
+            }
+            QuestionInput(shown, site.answers[question.key].orEmpty()) { value ->
+                onChange { draft ->
+                    var next = draft.answers + (question.key to value)
+                    if (question.key == "poultryType") {
+                        // Drop productions that no longer fit the new poultry type.
+                        val fits = POULTRY_PRODUCTIONS[value]
+                        val current = next["productions"].orEmpty().split(',').map(String::trim).filter(String::isNotEmpty)
+                        if (fits != null && current.any { it !in fits }) {
+                            next = next + ("productions" to current.filter { it in fits }.joinToString(","))
+                        }
+                    }
+                    draft.copy(answers = next)
                 }
             }
-            error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        }
+
+        regPigOccupancy(answers)?.let { Text("Occupancy now: $it%", fontSize = 12.sp, color = RegMuted) }
+        regFarmSummary(form.category?.code, answers)?.let {
+            Text(it, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = RegBlueText)
         }
     }
 }
 
 @Composable
 private fun QuestionInput(question: QuestionDto, value: String, onValue: (String) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(question.label + if (question.required) " *" else "", style = MaterialTheme.typography.titleSmall)
-        val options = question.options.orEmpty()
-        if (question.type == "choice" && options.isNotEmpty()) {
+    val label = if (question.required) question.label else "${question.label} (optional)"
+    val options = question.options.orEmpty()
+    when {
+        question.type == "choice" && options.isNotEmpty() -> Column {
+            RegLabel(label)
+            question.hint?.let { Text(it, fontSize = 12.sp, color = RegMuted) }
             options.forEach { option ->
-                FilterChip(
-                    selected = value == option.value,
-                    onClick = { onValue(option.value) },
-                    label = { Text(option.label) },
-                )
+                RegRadioRow(value == option.value, option.label, option.hint) { onValue(option.value) }
             }
-        } else {
-            SharedField(
-                question.placeholder ?: question.hint ?: if (question.type == "multi") "Enter values separated by commas" else question.label,
-                value,
-                onValue,
-                if (question.type == "number") KeyboardType.Decimal else KeyboardType.Text,
-            )
         }
-    }
-}
-
-@Composable
-private fun ReviewStep(
-    firstName: String,
-    category: String,
-    role: String,
-    sites: List<SiteDraft>,
-    declaration: Boolean,
-    onDeclaration: (Boolean) -> Unit,
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Review your registration", style = MaterialTheme.typography.titleLarge)
-        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(firstName, style = MaterialTheme.typography.titleMedium)
-                Text("$category · $role")
-                sites.forEachIndexed { index, site ->
-                    Text("Site ${index + 1}: ${site.name}")
-                    Text("Village: ${site.village?.name.orEmpty()}")
+        question.type == "multi" && options.isNotEmpty() -> Column {
+            RegLabel(label)
+            question.hint?.let { Text(it, fontSize = 12.sp, color = RegMuted) }
+            val chosen = value.split(',').map(String::trim).filter(String::isNotEmpty)
+            options.forEach { option ->
+                val on = option.value in chosen
+                RegCheckRow(on, option.label) {
+                    val next = if (on) chosen - option.value else chosen + option.value
+                    onValue(next.joinToString(","))
                 }
             }
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(declaration, onCheckedChange = onDeclaration)
-            Text("I confirm that the information is correct.")
-        }
-        Text("You can save this registration without internet. It will remain on this phone until it is sent.")
-    }
-}
-
-@Composable
-private fun SelectionCard(title: String, subtitle: String?, selected: Boolean, onClick: () -> Unit) {
-    Card(
-        onClick = onClick,
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
-        ),
-    ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
-            subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-        }
-    }
-}
-
-@Composable
-private fun SharedField(
-    label: String,
-    value: String,
-    onValue: (String) -> Unit,
-    keyboardType: KeyboardType = KeyboardType.Text,
-    modifier: Modifier = Modifier.fillMaxWidth(),
-    password: Boolean = false,
-) {
-    if (password) {
-        PasswordTextField(value = value, onValueChange = onValue, label = label, modifier = modifier)
-        return
-    }
-    OutlinedTextField(
-        value = value,
-        onValueChange = onValue,
-        label = { Text(label) },
-        singleLine = true,
-        keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
-        modifier = modifier,
-    )
-}
-
-@Composable
-private fun NoticeCard(message: String) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
-    ) {
-        Text(message, modifier = Modifier.padding(14.dp), style = MaterialTheme.typography.bodyMedium)
-    }
-}
-
-private fun validateStep(
-    step: RegistrationStep,
-    category: CategoryDto?,
-    role: RoleDto?,
-    firstName: String,
-    lastName: String,
-    phone: String,
-    email: String,
-    password: String,
-    nationalId: String,
-    gender: String?,
-    dateOfBirth: String,
-    educationLevel: String,
-    isAssociationMember: Boolean,
-    association: String,
-    otherAssociation: String,
-    rdbRegistered: Boolean,
-    tin: String,
-    sites: List<SiteDraft>,
-    questions: List<QuestionDto>,
-    declaration: Boolean,
-): List<String> = when (step) {
-    RegistrationStep.CATEGORY -> buildList {
-        if (category == null) add("Choose a farming category.")
-        if (role == null) add("Choose your role.")
-    }
-    RegistrationStep.PERSON -> buildList {
-        if (firstName.isBlank()) add("Enter your first name.")
-        if (lastName.isBlank()) add("Enter your last name.")
-        RegistrationValidation.phoneProblem(phone)?.let(::add)
-        RegistrationValidation.emailProblem(email)?.let(::add)
-        RegistrationValidation.passwordProblem(password)?.let(::add)
-        if (role?.type == "FARMER") {
-            RegistrationValidation.nationalIdProblem(nationalId)?.let(::add)
-            if (gender.isNullOrBlank()) add("Choose your gender.")
-            RegistrationValidation.dateProblem(dateOfBirth)?.let(::add)
-            if (educationLevel.isBlank()) add("Choose your education level.")
-        }
-        if (isAssociationMember && association.isBlank() && otherAssociation.isBlank()) {
-            add("Choose your association or enter its name.")
-        }
-        if (rdbRegistered && tin.isBlank()) add("Enter your TIN.")
-    }
-    RegistrationStep.FARM -> buildList {
-        if (sites.isEmpty()) add("Add at least one farm or production site.")
-        sites.forEachIndexed { index, site ->
-            val label = "Site ${index + 1}: "
-            if (site.name.isBlank()) add("${label}enter the farm or site name.")
-            if (site.village == null) add("${label}choose the farm's village.")
-            val lat = site.latitude.toDoubleOrNull()
-            val lng = site.longitude.toDoubleOrNull()
-            if (lat == null || lat !in -90.0..90.0 || lng == null || lng !in -180.0..180.0) {
-                add("${label}enter valid latitude and longitude.")
-            }
-            addAll(
-                RegistrationValidation.answerProblems(questions, answerElements(questions, site.answers))
-                    .map { "$label$it" },
+        question.type == "number" -> {
+            val notWhole = value.isNotBlank() && value.replace(Regex("[\\s,]"), "").toLongOrNull() == null
+            RegField(
+                label,
+                value,
+                onValue,
+                keyboard = KeyboardType.Number,
+                placeholder = question.placeholder,
+                supporting = if (notWhole) "Enter a whole number, for example 120." else question.hint,
+                isError = notWhole,
             )
         }
+        else -> RegField(
+            label,
+            value,
+            onValue,
+            placeholder = question.placeholder ?: if (question.type == "multi") "Separate answers with commas" else null,
+            supporting = question.hint,
+        )
     }
-    RegistrationStep.REVIEW -> if (declaration) emptyList() else listOf("Confirm the declaration before saving.")
 }
 
+// ---- Step 4: review and submit ----
+
+@Composable
+private fun ReviewStep(form: RegistrationForm, educationOptions: List<OptionDto>, onGoTo: (RegistrationStep) -> Unit) {
+    ReviewSection(
+        "Category and role",
+        onEdit = { onGoTo(RegistrationStep.ROLE) },
+        rows = listOf(
+            "Category" to form.category?.name.orEmpty(),
+            "Role" to form.role?.title.orEmpty(),
+        ),
+    )
+
+    val yesNo: (Boolean?) -> String = { if (it == true) "Yes" else "No" }
+    ReviewSection(
+        "About you",
+        onEdit = { onGoTo(RegistrationStep.ABOUT) },
+        rows = buildList {
+            add("Name" to form.fullName)
+            add("Phone" to form.phone)
+            add("Email" to form.email)
+            if (form.isFarmer) {
+                add("National ID" to form.nationalId)
+                add("Gender" to form.gender.orEmpty().lowercase().replaceFirstChar { it.uppercase() })
+                add("Date of birth" to form.dateOfBirth)
+                add("Education" to (educationOptions.firstOrNull { it.value == form.educationLevel }?.label ?: form.educationLevel))
+                add("Disability" to yesNo(form.hasDisability))
+            }
+            add(
+                "Association" to if (form.isMember == true) {
+                    form.associations.firstOrNull { it.code == form.association }?.name
+                        ?: form.otherAssociation.ifBlank { form.association }
+                } else {
+                    "Not a member"
+                },
+            )
+            if (form.isMember == true && form.memberId.isNotBlank()) add("Member ID" to form.memberId)
+            add("Registered with RDB" to if (form.rdbRegistered == true) "Yes · TIN ${form.tin}" else "No")
+        },
+    )
+
+    ReviewSection(
+        if (form.isApiary) "Apiaries" else "Farms or sites",
+        onEdit = { onGoTo(RegistrationStep.SITES) },
+        rows = form.sites.mapIndexed { i, site ->
+            val where = LEVELS.mapNotNull { site.areas[it]?.name }.reversed().joinToString(", ")
+            val answers = answerElements(form.questions, site.answers)
+            val details = listOfNotNull(
+                where.ifBlank { null },
+                if (site.latitude.isNotBlank() && site.longitude.isNotBlank()) "GPS ${site.latitude}, ${site.longitude}" else null,
+                site.upi.trim().ifBlank { null }?.let { "UPI $it" },
+                regFarmSummary(form.category?.code, answers),
+            ).joinToString("\n")
+            "${i + 1}. ${site.name.ifBlank { "Site ${i + 1}" }}" to details
+        },
+    )
+
+    if (form.supportsDataManagers) DataManagers(form)
+
+    Text(
+        "This is saved on this phone first. It is sent as soon as there is a connection, so you can finish here even without network.",
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+        color = RegMuted,
+    )
+    val declarationShape = RoundedCornerShape(10.dp)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .background(Color.White, declarationShape)
+            .border(1.dp, if (form.declaration) RegBlue.copy(alpha = 0.4f) else RegLine, declarationShape)
+            .toggleable(value = form.declaration, role = Role.Checkbox) { form.declaration = it }
+            .padding(horizontal = 8.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Checkbox(checked = form.declaration, onCheckedChange = null, colors = CheckboxDefaults.colors(checkedColor = RegBlue))
+        Text(
+            "I confirm this information is correct, and agree that it is processed under mworozi's privacy notice to deliver services to me.",
+            fontSize = 13.sp,
+            lineHeight = 18.sp,
+            color = Color(0xFF3F3F46),
+            modifier = Modifier.padding(start = 10.dp),
+        )
+    }
+}
+
+/** One block of the review: a title with Edit, then each answer under its name. */
+@Composable
+private fun ReviewSection(title: String, onEdit: () -> Unit, rows: List<Pair<String, String>>) {
+    RegCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = RegInk, modifier = Modifier.weight(1f))
+            TextButton(onClick = onEdit) { Text("Edit", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = RegBlue) }
+        }
+        rows.forEach { (name, value) ->
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(name, fontSize = 12.sp, color = RegMuted)
+                Text(value.ifBlank { "—" }, fontSize = 14.sp, lineHeight = 20.sp, color = RegInk)
+            }
+        }
+    }
+}
+
+/** Data managers (poultry farmers and beekeepers): people who record for the farmer. */
+@Composable
+private fun DataManagers(form: RegistrationForm) {
+    fun update(index: Int, change: (HelperDraft) -> HelperDraft) {
+        form.helpers = form.helpers.mapIndexed { i, h -> if (i == index) change(h) else h }
+    }
+    RegCardHeading(
+        "Data managers (optional)",
+        "People who record for you, such as a family member or a hired helper. They get an email invitation to sign in.",
+    )
+    form.helpers.forEachIndexed { index, helper ->
+        key(helper.id) {
+            RegCard {
+                Text("Data manager ${index + 1}", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = RegInk)
+                RegField("Name", helper.name, { v -> update(index) { it.copy(name = v) } })
+                RegField(
+                    "Phone (07…)",
+                    helper.phone,
+                    { v -> update(index) { it.copy(phone = v.filter { c -> c.isDigit() }.take(10)) } },
+                    keyboard = KeyboardType.Phone,
+                    supporting = "10 digits, e.g. 0787358142",
+                )
+                RegField("Email", helper.email, { v -> update(index) { it.copy(email = v.trim()) } }, keyboard = KeyboardType.Email)
+                Column {
+                    RegLabel("Relationship")
+                    RELATIONSHIP_LABELS.forEach { (value, label) ->
+                        RegRadioRow(helper.relationship == value, label) { update(index) { it.copy(relationship = value) } }
+                    }
+                }
+                Column {
+                    RegLabel("What they can record")
+                    DATA_MANAGER_ACCESS[form.category?.code].orEmpty().forEach { (value, label) ->
+                        RegRadioRow(helper.access == value, label) { update(index) { it.copy(access = value) } }
+                    }
+                }
+                if (form.sites.size > 1) {
+                    Column {
+                        RegLabel("Sites they record for (none ticked: all of them)")
+                        form.sites.forEachIndexed { siteIndex, site ->
+                            RegCheckRow(siteIndex in helper.sites, site.name.ifBlank { "Site ${siteIndex + 1}" }) {
+                                update(index) { h -> h.copy(sites = if (siteIndex in h.sites) h.sites - siteIndex else h.sites + siteIndex) }
+                            }
+                        }
+                    }
+                }
+                TextButton(onClick = { form.helpers = form.helpers.filterIndexed { i, _ -> i != index } }) {
+                    Text("Remove this data manager", fontSize = 13.sp, color = RegError)
+                }
+            }
+        }
+    }
+    RegSecondaryButton("+ Add a data manager", { form.helpers = form.helpers + HelperDraft(newIdentifier()) }, Modifier.fillMaxWidth())
+}
+
+// ---- After submitting ----
+
+/**
+ * What the design shows after a registration is submitted: a confirmation, what was sent, what happens next, and the
+ * two ways on. It is saved on the phone first, so it does not wait for the server.
+ */
+@Composable
+private fun SubmittedPanel(summary: SubmittedSummary, modifier: Modifier, onSignIn: () -> Unit, onAnother: () -> Unit) {
+    Column(
+        modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Box(Modifier.size(40.dp).background(RegOkContainer, RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
+            Text("✓", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = RegOkText)
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("Registration submitted", fontSize = 24.sp, lineHeight = 30.sp, fontWeight = FontWeight.Bold, color = RegInk)
+            Text(
+                if (summary.sent) "It has been sent. A copy is kept on this phone."
+                else "It is saved on this phone and sent as soon as there is a connection.",
+                fontSize = 14.sp,
+                lineHeight = 20.sp,
+                color = RegMuted,
+            )
+        }
+        RegCard {
+            summary.reference?.let {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("Registration number", fontSize = 12.sp, color = RegMuted)
+                    Text(it, fontSize = 16.sp, fontWeight = FontWeight.Medium, color = RegInk)
+                }
+            }
+            RegCardHeading(summary.name.ifBlank { "Your registration" })
+            Text("${summary.category} · ${summary.role}", fontSize = 13.sp, color = RegInk)
+            Text("Sites: ${summary.sites}", fontSize = 13.sp, color = RegInk)
+            Text(
+                "Status: " + if (summary.sent) "Awaiting approval · ${summary.approver}" else "Waiting for a connection",
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                color = if (summary.sent) RegBlueText else Color(0xFFB45309),
+            )
+        }
+        RegCard {
+            RegCardHeading(
+                "Thank you" + if (summary.name.isNotBlank()) ", ${summary.name}." else ".",
+                "Your registration goes to ${summary.approver} for approval. You can sign in once it is approved.",
+            )
+        }
+        RegCard {
+            RegCardHeading("What happens next")
+            listOf(
+                "Registration submitted" to "Saved on this phone and sent when there is a connection.",
+                "Review" to "${summary.approver} reviews and approves it.",
+                "Sign in" to "Once approved, sign in with your email and password to see your farms.",
+            ).forEachIndexed { index, (title, line) ->
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    RegTimelineDot(index + 1, done = index == 0)
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(title, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = RegInk)
+                        Text(line, fontSize = 12.sp, lineHeight = 16.sp, color = RegMuted)
+                    }
+                }
+            }
+        }
+        RegPrimaryButton("Back to sign in", onSignIn, Modifier.fillMaxWidth())
+        RegSecondaryButton("Register another category", onAnother, Modifier.fillMaxWidth())
+    }
+}
+
+// ---- Checks ----
+
+/** The checks for one step. All of them are applied again when the registration is saved. */
+private fun validate(step: RegistrationStep, f: RegistrationForm): List<String> = when (step) {
+    RegistrationStep.ROLE -> buildList {
+        if (f.category == null) add("Choose a category.")
+        if (f.role == null) add("Choose a role.")
+    }
+
+    RegistrationStep.ABOUT -> buildList {
+        if (f.firstName.isBlank()) add("Enter the first name.")
+        if (f.lastName.isBlank()) add("Enter the last name.")
+        RegistrationValidation.phoneProblem(f.phone)?.let(::add)
+        RegistrationValidation.emailProblem(f.email)?.let(::add)
+        RegistrationValidation.passwordProblem(f.password)?.let(::add)
+        // The password may not contain the person's name (as the design's rule states).
+        val names = listOf(f.firstName, f.lastName).map { it.trim().lowercase() }.filter { it.length >= 3 }
+        if (f.password.isNotEmpty() && names.any { f.password.lowercase().contains(it) }) {
+            add("Your password must not contain your name.")
+        }
+        if (f.password != f.passwordAgain) add("The two passwords do not match.")
+        if (f.isFarmer) {
+            RegistrationValidation.nationalIdProblem(f.nationalId)?.let(::add)
+            if (f.gender == null) add("Choose the gender.")
+            RegistrationValidation.dateProblem(f.dateOfBirth)?.let(::add)
+            if (f.educationLevel.isBlank()) add("Choose the education level.")
+            if (f.hasDisability == null) add("Answer the disability question.")
+        }
+        if (f.isMember == null) add("Say whether you are a member of an association.")
+        if (f.isMember == true && f.association.isBlank() && f.otherAssociation.isBlank()) {
+            add("Choose your association or enter its name.")
+        }
+        if (f.rdbRegistered == null) add("Say whether you are registered with RDB.")
+        if (f.rdbRegistered == true && f.tin.filter { it.isDigit() }.length != 9) add("A TIN has 9 digits.")
+    }
+
+    RegistrationStep.SITES -> buildList {
+        if (f.sites.isEmpty()) add("Add at least one farm or site.")
+        f.sites.forEachIndexed { index, site ->
+            val label = if (f.sites.size > 1) "Site ${index + 1}: " else ""
+            if (site.name.isBlank()) add("${label}Enter the name.")
+            if (!upiOk(site.upi)) add("${label}A UPI looks like 4/03/02/05/1187.")
+            LEVELS.firstOrNull { site.areas[it] == null }?.let { missing ->
+                add("${label}Choose the ${LEVEL_NAMES.getValue(missing).lowercase()}.")
+            }
+            val lat = site.latitude.trim().toDoubleOrNull()
+            val lng = site.longitude.trim().toDoubleOrNull()
+            if (lat == null || lat !in -90.0..90.0 || lng == null || lng !in -180.0..180.0) {
+                add("${label}Enter the GPS position (latitude and longitude).")
+            }
+            val answers = answerElements(f.questions, site.answers)
+            addAll(RegistrationValidation.answerProblems(f.questions, answers).map { "$label$it" })
+            // Apiaries: hives in use cannot be more than the modern hives on site.
+            if (f.isApiary) {
+                val onSite = site.answers["modernHives"]?.replace(Regex("[\\s,]"), "")?.toLongOrNull()
+                val inUse = site.answers["now"]?.replace(Regex("[\\s,]"), "")?.toLongOrNull()
+                if (onSite != null && inUse != null && inUse > onSite) {
+                    add("${label}Cannot be more than the $onSite modern beehives.")
+                }
+            }
+        }
+    }
+
+    RegistrationStep.REVIEW -> buildList {
+        if (f.supportsDataManagers) {
+            f.helpers.forEachIndexed { index, h ->
+                val label = "Data manager ${index + 1}: "
+                if (h.name.isBlank()) add("${label}Enter the name.")
+                RegistrationValidation.phoneProblem(h.phone)?.let { add("$label$it") }
+                RegistrationValidation.emailProblem(h.email)?.let { add("$label$it") }
+                if (h.access.isBlank()) add("${label}Choose what they can record.")
+                if (h.sites.any { it >= f.sites.size }) add("${label}Choose sites that exist.")
+            }
+        }
+        if (!f.declaration) add("Confirm the declaration to submit.")
+    }
+}
+
+/** The answers as the API takes them: whole numbers as numbers, several answers as a list. */
 private fun answerElements(
     questions: List<QuestionDto>,
     answers: Map<String, String>,
@@ -955,18 +1421,19 @@ private fun answerElements(
     if (value.isEmpty()) return@mapNotNull null
     val answer = when (question.type) {
         "multi" -> JsonArray(value.split(',').map(String::trim).filter(String::isNotEmpty).map(::JsonPrimitive))
-        "number" -> value.toDoubleOrNull()?.let(::JsonPrimitive) ?: JsonPrimitive(value)
+        "number" -> {
+            // "1,500" and "1 500" are the same whole number.
+            val digits = value.replace(Regex("[\\s,]"), "")
+            digits.toLongOrNull()?.let(::JsonPrimitive) ?: digits.toDoubleOrNull()?.let(::JsonPrimitive) ?: JsonPrimitive(value)
+        }
         else -> JsonPrimitive(value)
     }
-    question.key to answer
+    if (answer is JsonArray && answer.isEmpty()) null else question.key to answer
 }.toMap()
 
-private fun buildAnswers(questions: List<QuestionDto>, answers: Map<String, String>): JsonObject =
-    buildJsonObject {
-        answerElements(questions, answers).forEach { (key, value) -> put(key, value) }
-    }
-
-private fun List<SiteDraft>.updated(index: Int, transform: (SiteDraft) -> SiteDraft): List<SiteDraft> =
-    mapIndexed { current, site -> if (current == index) transform(site) else site }
-
-private fun resetRegistration(onReset: () -> Unit) = onReset()
+/** Only the answers to questions that are asked are sent. */
+private fun buildAnswers(questions: List<QuestionDto>, answers: Map<String, String>): JsonObject {
+    val elements = answerElements(questions, answers)
+    val asked = questions.filter { RegistrationValidation.isAsked(it, elements) }.map { it.key }.toSet()
+    return JsonObject(elements.filterKeys { it in asked })
+}
