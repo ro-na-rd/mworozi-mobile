@@ -241,8 +241,8 @@ private fun AppNavigation(container: AppContainer) {
  * Where the app opens, from saved state only: the welcome walkthrough once, then sign-in when nobody is signed in.
  * A signed-in person goes to their dashboard: administrators to the admin screens, everyone else to home.
  */
+// After the splash page: the sign-in page, or the person's own screens when this phone is already signed in.
 private fun launchDestination(container: AppContainer): String = when {
-    !container.onboarding.hasSeenOnboarding -> "onboarding"
     !container.auth.isSignedIn -> "signin"
     container.auth.mustChangePassword -> "change-password"
     container.auth.isAdmin -> "admin"

@@ -130,7 +130,8 @@ fun SharedRegistrationApp(
     var tin by remember { mutableStateOf("") }
     var sites by remember { mutableStateOf(listOf(SiteDraft(newIdentifier()))) }
     var declaration by remember { mutableStateOf(false) }
-    var showManagement by remember { mutableStateOf(false) }
+    // The app opens on sign-in (after the splash page); Register leads to the farm registration.
+    var showManagement by remember { mutableStateOf(true) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()

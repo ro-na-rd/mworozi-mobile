@@ -160,13 +160,18 @@ fun SharedFarmerManagement(
             modifier = Modifier.fillMaxWidth().padding(insets).verticalScroll(rememberScrollState()).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = onBack) { Text("Back") }
-                Text("Farmer management", style = MaterialTheme.typography.headlineSmall)
+            if (signedIn) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = onBack) { Text("Back") }
+                    Text("Farmer management", style = MaterialTheme.typography.headlineSmall)
+                }
+            } else {
+                // The first page after the splash, as on Android: sign in, or register.
+                Text("Welcome back", style = MaterialTheme.typography.headlineMedium)
+                Text("Sign in to mworozi Farmer Associations.", style = MaterialTheme.typography.bodyLarge)
             }
             message?.let { ManagementNotice(it) }
             if (!signedIn) {
-                Text("Sign in to see registered farms and manage daily records.", style = MaterialTheme.typography.bodyLarge)
                 if (twoStep == null) {
                     OutlinedTextField(
                         value = identifier,
@@ -230,6 +235,10 @@ fun SharedFarmerManagement(
                     if (loading) CircularProgressIndicator() else Text(if (twoStep == null) "Sign in" else "Verify code")
                 }
                 formError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                if (twoStep == null) {
+                    Text("New to mworozi?", style = MaterialTheme.typography.bodyMedium)
+                    OutlinedButton(onClick = onBack, modifier = Modifier.fillMaxWidth()) { Text("Register") }
+                }
             } else if (selectedFarm == null) {
                 Text("Your farms", style = MaterialTheme.typography.titleLarge)
                 if (loading) CircularProgressIndicator()

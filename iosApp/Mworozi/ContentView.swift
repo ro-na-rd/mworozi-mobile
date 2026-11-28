@@ -15,7 +15,7 @@ struct ContentView: UIViewControllerRepresentable {
 /** Dark green of the association name, as on Android (MworoziDarkGreen, #1B5E20). */
 private let mworoziDarkGreen = Color(red: 0x1B / 255.0, green: 0x5E / 255.0, blue: 0x20 / 255.0)
 
-/** The splash page, as on Android: white, the coat of arms and the association name, for 4.5 seconds. */
+/** The splash page, as on Android: white, the coat of arms and the association name, for 4 seconds. */
 struct SplashView: View {
     var body: some View {
         ZStack {
@@ -47,7 +47,7 @@ struct RootView: View {
             }
         }
         .onAppear {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 4.5) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4.0) {
                 withAnimation(.easeOut(duration: 0.3)) { showSplash = false }
             }
         }

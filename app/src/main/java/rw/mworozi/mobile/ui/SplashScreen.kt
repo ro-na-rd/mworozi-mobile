@@ -27,8 +27,8 @@ import rw.mworozi.mobile.i18n.t
 /** Dark green for headings and the association name. */
 internal val MworoziDarkGreen = Color(0xFF1B5E20)
 
-/** The splash page stays up for this long (4.5 seconds), even when the local checks finish at once. */
-private const val SPLASH_MIN_MILLIS = 4500L
+/** The splash page stays up for this long (4 seconds), even when the local checks finish at once. */
+private const val SPLASH_MIN_MILLIS = 4000L
 
 /**
  * The first screen after the icon is tapped: white, the coat of arms and the association name. [destination] reads the saved state (no network); the app then moves on to the answer.
