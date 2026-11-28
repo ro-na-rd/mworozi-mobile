@@ -81,6 +81,9 @@ private class MapHolder {
     var satellite: Boolean? = null
 }
 
+/** Inside Rwanda's bounding box (the border, roughly), as the design checks a pin. */
+private fun inRwanda(lat: Double, lng: Double): Boolean = lat in -2.84..-1.05 && lng in 28.86..30.90
+
 /**
  * Full-screen map for pinning a farm, as the design's map picker: tap the exact spot (tap again to move the pin),
  * see the coordinates, use the current location, then confirm.
@@ -113,7 +116,7 @@ fun MapPickerDialog(
     fun applyTyped(lat: String, lng: String): String? {
         val la = lat.trim().toDoubleOrNull() ?: return null
         val lo = lng.trim().toDoubleOrNull() ?: return null
-        if (la !in -2.84..-1.05 || lo !in 28.86..30.90) return t("Those coordinates are outside Rwanda.")
+        if (!inRwanda(la, lo)) return t("Those coordinates are outside Rwanda.")
         val point = GeoPoint(la, lo)
         picked = point
         holder.view?.controller?.animateTo(point)
@@ -143,6 +146,11 @@ fun MapPickerDialog(
                                 MapEventsOverlay(
                                     object : MapEventsReceiver {
                                         override fun singleTapConfirmedHelper(p: GeoPoint): Boolean {
+                                            // As the design: a point outside Rwanda is not taken.
+                                            if (!inRwanda(p.latitude, p.longitude)) {
+                                                message = t("That point is outside Rwanda. Tap inside the border.")
+                                                return true
+                                            }
                                             picked = p
                                             message = null
                                             return true
@@ -292,6 +300,8 @@ fun MapPickerDialog(
                                 val here = onUseCurrentLocation()
                                 if (here == null) {
                                     message = t("Could not read your location. Allow location for Mworozi, turn on GPS, then try again.")
+                                } else if (!inRwanda(here.first, here.second)) {
+                                    message = t("Your device reports a location outside Rwanda. Tap the map instead.")
                                 } else {
                                     val point = GeoPoint(here.first, here.second)
                                     picked = point
