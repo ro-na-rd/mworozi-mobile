@@ -1,10 +1,13 @@
 package rw.mworozi.mobile.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -27,13 +30,16 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import io.ktor.client.plugins.ResponseException
 import kotlinx.coroutines.launch
 import kotlinx.io.IOException
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import rw.mworozi.mobile.data.FarmActionType
@@ -43,6 +49,7 @@ import rw.mworozi.mobile.data.OfflineFarmQueue
 import rw.mworozi.mobile.data.QueuedFarmAction
 import rw.mworozi.mobile.data.RegistrationQueueStatus
 import rw.mworozi.mobile.data.cached
+import rw.mworozi.mobile.net.AuthMeDto
 import rw.mworozi.mobile.net.AuthUserDto
 import rw.mworozi.mobile.net.FarmDto
 import rw.mworozi.mobile.net.FarmRecordDto
@@ -89,6 +96,9 @@ fun SharedFarmerManagement(
     var loading by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     var formError by remember { mutableStateOf<String?>(null) }
+    // Who is signed in (GET /auth/me); known once it has been read from the server or the copy on this phone.
+    var me by remember { mutableStateOf<AuthMeDto?>(null) }
+    var roleKnown by remember { mutableStateOf(false) }
 
     suspend fun loadFarms() {
         val result = cached(
@@ -114,7 +124,39 @@ fun SharedFarmerManagement(
     }
 
     LaunchedEffect(signedIn) {
-        if (signedIn) {
+        if (!signedIn) {
+            me = null
+            roleKnown = false
+            return@LaunchedEffect
+        }
+        // Who is signed in decides the home: administrators get the admin screens, farmers their farms. The answer is
+        // saved, so the right home opens offline too.
+        roleKnown = false
+        loading = true
+        val who = try {
+            loadSignedInPerson(api, store, json).value
+        } catch (e: ResponseException) {
+            if (e.response.status.value == 401) {
+                session.save(null)
+                clearAdminCache(store)
+                loading = false
+                signedIn = false
+                message = "Your session ended. Sign in again."
+                return@LaunchedEffect
+            }
+            null
+        } catch (e: IOException) {
+            null
+        } catch (e: SerializationException) {
+            null
+        }
+        me = who
+        roleKnown = true
+        if (who?.adminRole != null) {
+            loading = false
+            return@LaunchedEffect
+        }
+        run {
             loading = true
             try {
                 loadFarms()
@@ -166,6 +208,39 @@ fun SharedFarmerManagement(
         return
     }
 
+    // Signed in: wait for who it is (from the server, or the copy saved on this phone).
+    if (!roleKnown) {
+        Box(Modifier.fillMaxSize().background(Color.White), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator(color = Color(0xFF0789CF))
+        }
+        return
+    }
+
+    // An administrator: the admin screens instead of the farms.
+    val admin = me
+    if (admin?.adminRole != null) {
+        SharedAdminHome(
+            api = api,
+            store = store,
+            json = json,
+            me = admin,
+            onMeChanged = { me = it },
+            onSessionEnded = {
+                session.save(null)
+                clearAdminCache(store)
+                signedIn = false
+                message = "Your session ended. Sign in again."
+            },
+            onSignOut = {
+                session.save(null)
+                clearAdminCache(store)
+                signedIn = false
+                message = "Signed out."
+            },
+        )
+        return
+    }
+
     Scaffold { insets ->
         Column(
             modifier = Modifier.fillMaxWidth().padding(insets).verticalScroll(rememberScrollState()).padding(20.dp),
@@ -200,6 +275,7 @@ fun SharedFarmerManagement(
                 OutlinedButton(
                     onClick = {
                         session.save(null)
+                        clearAdminCache(store)
                         signedIn = false
                         farms = emptyList()
                         message = "Signed out."

@@ -157,6 +157,47 @@ class MworoziHttpApi(
     suspend fun discardMyDraft() =
         client.delete(endpoint("registration-drafts/mine")).asTextResponse()
 
+    // ---------- administrators ----------
+
+    /** Who is signed in and the role in use. `adminRole` is null for a farmer. */
+    suspend fun me(): AuthMeDto = client.get(endpoint("auth/me")).body()
+
+    /** Switches to another of the person's roles (for example another association they administer). */
+    suspend fun switchRole(body: SwitchRoleDto): AuthMeDto =
+        client.post(endpoint("auth/switch-role")) {
+            contentType(ContentType.Application.Json)
+            setBody(body)
+        }.body()
+
+    /** The admin dashboard: the whole platform for system administrators, else the association in use. */
+    suspend fun dashboard(): DashboardDto = client.get(endpoint("admin/dashboard")).body()
+
+    /** Every association on the platform (system administrators). */
+    suspend fun adminAssociations(): List<AdminAssociationRowDto> =
+        client.get(endpoint("admin/associations")).body()
+
+    /**
+     * An association's dashboard: the association in use (see [switchRole]). A system administrator names the
+     * association to look into, read-only, with [association].
+     */
+    suspend fun associationOverview(association: String? = null): AssociationOverviewDto =
+        client.get(endpoint("admin/association/overview")) {
+            parameter("months", 12)
+            association?.let { parameter("association", it) }
+        }.body()
+
+    /** One list of the association's operations, e.g. broilers, slaughterhouses or beekeepers (an overview tile's page). */
+    suspend fun sectorPage(kind: String, association: String? = null): SectorPageDto =
+        client.get(endpoint("admin/association/sectors/$kind")) {
+            association?.let { parameter("association", it) }
+        }.body()
+
+    /** Registrations to review. status: SUBMITTED, APPROVED or REJECTED; null for all. */
+    suspend fun adminMembers(status: String? = null): List<MemberDto> =
+        client.get(endpoint("admin/members")) {
+            status?.let { parameter("status", it) }
+        }.body()
+
     fun close() {
         client.close()
     }
