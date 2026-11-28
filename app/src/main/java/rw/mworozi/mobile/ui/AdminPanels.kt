@@ -1,5 +1,11 @@
 package rw.mworozi.mobile.ui
 
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.graphics.Color
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.border
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -219,70 +225,71 @@ private fun DashboardTab(container: AppContainer, onNeedsSignIn: () -> Unit) {
         return
     }
     val d = state.value
+    // Laid out like the demo's administrative dashboard (AdminDashboard-adm): a header, then one card per section.
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        item { Text(t("Dashboard"), style = MaterialTheme.typography.headlineSmall) }
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(t("Administrative dashboard"), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                Text(t("Administration"), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                if (d != null) {
+                    val scope = if (d.scope == "PLATFORM") t("Whole platform") else d.association?.name ?: t("Your association")
+                    val status = if (state.fromCache) t("Saved on this phone. It updates when the phone is online.") else t("Up to date")
+                    Text("$scope · $status", style = MaterialTheme.typography.bodySmall, color = DashMuted)
+                }
+            }
+        }
         if (d != null) {
             item {
-                Text(
-                    if (d.scope == "PLATFORM") t("Whole platform") else d.association?.name ?: t("Your association"),
-                    style = MaterialTheme.typography.bodySmall,
-                )
+                DashCard(t("Users by role")) {
+                    DashTableRow(t("Role"), t("Users"), header = true)
+                    DashTableRow(t("System administrator"), d.users.systemAdmins.toString())
+                    DashTableRow(t("Association administrator"), d.users.associationAdmins.toString())
+                    DashTableRow(t("Farmers and businesses"), d.users.farmers.toString())
+                }
             }
-            item { SectionTitle(t("Registrations")) }
             item {
-                TileGrid(
-                    listOf(
-                        t("Waiting for review") to d.registrations.submitted,
-                        t("Approved") to d.registrations.approved,
-                        t("Rejected") to d.registrations.rejected,
-                    ),
-                )
+                DashCard(t("Registrations")) {
+                    TileGrid(
+                        listOf(
+                            t("Waiting for review") to d.registrations.submitted,
+                            t("Approved") to d.registrations.approved,
+                            t("Rejected") to d.registrations.rejected,
+                        ),
+                    )
+                }
             }
-            item { SectionTitle(t("People")) }
             item {
-                TileGrid(
-                    listOf(
-                        t("Farmers and businesses") to d.users.farmers,
-                        t("Association administrators") to d.users.associationAdmins,
-                        t("System administrators") to d.users.systemAdmins,
-                    ),
-                )
-            }
-            item { SectionTitle(t("Invitations")) }
-            item {
-                TileGrid(
-                    listOf(
-                        t("Waiting for a password") to d.invitations.pending,
-                        t("Active") to d.invitations.active,
-                        t("Need a new link") to d.invitations.expired,
-                        t("Revoked") to d.invitations.revoked,
-                    ),
-                )
+                DashCard(t("Invitations")) {
+                    TileGrid(
+                        listOf(
+                            t("Waiting for a password") to d.invitations.pending,
+                            t("Active") to d.invitations.active,
+                            t("Need a new link") to d.invitations.expired,
+                            t("Revoked") to d.invitations.revoked,
+                        ),
+                    )
+                }
             }
             d.associations?.let { a ->
-                item { SectionTitle(t("Associations")) }
-                item { TileGrid(listOf(t("Active") to a.active, t("All") to a.total)) }
+                item { DashCard(t("Associations")) { TileGrid(listOf(t("Active") to a.active, t("All") to a.total)) } }
             }
             item { AssociationRolesSection(container) { roleId -> openedRole = roleId } }
-            // The prototype's remaining sections. The server does not report these yet, so each says so, rather than showing a number.
-            item { SectionTitle(t("Security, last 24 hours")) }
-            d.security?.let { s ->
-                item { TileGrid(listOf(t("Sign-ins") to s.signIns, t("Failed sign-ins") to s.wrongPasswords)) }
+            item {
+                DashCard(t("Security, last 24 hours")) {
+                    d.security?.let { sec -> TileGrid(listOf(t("Sign-ins") to sec.signIns, t("Failed sign-ins") to sec.wrongPasswords)) }
+                    if (d.security == null) NotConnected(t("Sign-ins are shown for the whole platform, to system administrators."))
+                    NotConnected(t("Accounts locked after wrong codes are not counted yet."))
+                }
             }
-            if (d.security == null) item { NotConnected(t("Sign-ins are shown for the whole platform, to system administrators.")) }
-            item { NotConnected(t("Accounts locked after wrong codes are not counted yet.")) }
-            item { SectionTitle(t("Integrations (RESTful APIs)")) }
-            item { NotConnected(t("No external system is connected to the server yet.")) }
-            item { SectionTitle(t("Hosting, backup and disaster recovery")) }
-            item { NotConnected(t("Backup and restore status is not reported by the server yet.")) }
-            item { SectionTitle(t("Field devices and notifications")) }
-            item { NotConnected(t("Device sync, SMS and email counts are not reported yet. SMS is not connected.")) }
-            item { SectionTitle(t("Open incidents and defects by priority")) }
-            item { NotConnected(t("Incidents and defects are not recorded in the server yet.")) }
+            // The demo's remaining sections. The server does not report these yet, so each says so, rather than showing a number.
+            item { DashCard(t("Integrations (RESTful APIs)")) { NotConnected(t("No external system is connected to the server yet.")) } }
+            item { DashCard(t("Hosting, backup and disaster recovery")) { NotConnected(t("Backup and restore status is not reported by the server yet.")) } }
+            item { DashCard(t("Field devices and notifications")) { NotConnected(t("Device sync, SMS and email counts are not reported yet. SMS is not connected.")) } }
+            item { DashCard(t("Open incidents and defects by priority")) { NotConnected(t("Incidents and defects are not recorded in the server yet.")) } }
         }
         state.message?.let { message ->
             item { Text(message, style = MaterialTheme.typography.bodyMedium) }
@@ -294,6 +301,35 @@ private fun DashboardTab(container: AppContainer, onNeedsSignIn: () -> Unit) {
             }
         }
     }
+}
+
+private val DashMuted = Color(0xFF71717A)
+private val DashLine = Color(0xFFE4E4E7)
+
+/** One section of the dashboard, as the demo draws them: a white card with a light border and a title. */
+@Composable
+private fun DashCard(title: String?, content: @Composable () -> Unit) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .border(1.dp, DashLine, RoundedCornerShape(12.dp))
+            .background(Color.White, RoundedCornerShape(12.dp))
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        title?.let { Text(it, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold) }
+        content()
+    }
+}
+
+/** A row of the demo's "Users by role" table. */
+@Composable
+private fun DashTableRow(label: String, value: String, header: Boolean = false) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(label, style = if (header) MaterialTheme.typography.labelMedium else MaterialTheme.typography.bodyMedium, color = if (header) DashMuted else Color.Unspecified)
+        Text(value, style = if (header) MaterialTheme.typography.labelMedium else MaterialTheme.typography.titleSmall, color = if (header) DashMuted else Color.Unspecified)
+    }
+    if (header) HorizontalDivider(color = DashLine)
 }
 
 /** A dashboard section whose figures the server does not report yet: it says so, instead of showing a number. */
