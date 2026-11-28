@@ -190,6 +190,16 @@ class AuthRepository(
             response.code() == 400 -> SignInResult.Failed("Check the email and password, then try again.")
             else -> SignInResult.Failed("The server is not available. Try again later.")
         }
+    } catch (e: javax.net.ssl.SSLException) {
+        // Reached a server, but not mworozi.rw's own certificate: a network or antivirus that inspects secure traffic.
+        if (vault.matches(identifier, password)) {
+            SignInResult.SignedIn
+        } else {
+            SignInResult.Failed(
+                "A secure connection to mworozi.rw could not be made on this network. Check the phone's date and time, " +
+                    "or try another network (for example mobile data).",
+            )
+        }
     } catch (e: IOException) {
         offlineSignIn(identifier, password)
     } catch (e: SerializationException) {
