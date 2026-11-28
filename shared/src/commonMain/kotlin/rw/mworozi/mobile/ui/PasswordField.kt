@@ -57,7 +57,8 @@ fun PasswordVisibilityIcon(shown: Boolean, tint: Color = MaterialTheme.colorSche
 fun PasswordTextField(
     value: String,
     onValueChange: (String) -> Unit,
-    label: String,
+    /** Null: no floating label (the page writes the label above the field, as the design does). */
+    label: String?,
     modifier: Modifier = Modifier.fillMaxWidth(),
     enabled: Boolean = true,
     isError: Boolean = false,
@@ -68,7 +69,7 @@ fun PasswordTextField(
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
-        label = { Text(label) },
+        label = label?.let { text -> { Text(text) } },
         singleLine = true,
         enabled = enabled,
         isError = isError,

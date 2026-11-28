@@ -74,6 +74,22 @@ class MworoziHttpApi(
         return ApiTextResponse(response.status.value, response.bodyAsText())
     }
 
+    /** Sends a reset code to the account's email. Throws when the server refuses (for example 503: no email). */
+    suspend fun forgotPassword(body: ForgotPasswordDto) {
+        client.post(endpoint("auth/forgot-password")) {
+            contentType(ContentType.Application.Json)
+            setBody(body)
+        }
+    }
+
+    /** Sets a new password with the code from the email. */
+    suspend fun resetPassword(body: ResetPasswordDto) {
+        client.post(endpoint("auth/reset-password")) {
+            contentType(ContentType.Application.Json)
+            setBody(body)
+        }
+    }
+
     suspend fun verifySignIn(body: VerifySignInDto): AuthUserDto =
         client.post(endpoint("auth/sign-in/verify")) {
             contentType(ContentType.Application.Json)

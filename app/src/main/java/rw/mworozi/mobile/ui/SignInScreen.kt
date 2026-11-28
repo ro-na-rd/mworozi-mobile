@@ -1,5 +1,8 @@
 package rw.mworozi.mobile.ui
 
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -81,14 +84,22 @@ fun SignInScreen(
                 contentDescription = "Republic of Rwanda · Mworozi Farmer Association",
                 modifier = Modifier.height(28.dp),
             )
-            TextButton(onClick = { Strings.select(context, if (language == "en") "rw" else "en") }) {
+            // The language as the design shows it: a bordered box with the flag, the name and a chevron.
+            OutlinedButton(
+                onClick = { Strings.select(context, if (language == "en") "rw" else "en") },
+                shape = RoundedCornerShape(8.dp),
+                border = BorderStroke(1.dp, Color(0xFFE4E4E7)),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+            ) {
                 LanguageFlag(language)
                 Text(
                     if (language == "en") "English" else "Kinyarwanda",
                     fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
                     color = MaterialTheme.colorScheme.onBackground,
-                    modifier = Modifier.padding(start = 6.dp),
+                    modifier = Modifier.padding(start = 6.dp, end = 4.dp),
                 )
+                Icon(Icons.Filled.KeyboardArrowDown, contentDescription = null, tint = Color(0xFF71717A), modifier = Modifier.size(18.dp))
             }
         }
 
@@ -106,13 +117,15 @@ fun SignInScreen(
                 Modifier.widthIn(max = 360.dp).fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(18.dp),
             ) {
-                TextButton(
-                    onClick = { if (state.mode != SignInMode.SIGN_IN) viewModel.openSignIn() else onBack() },
+                // The sign-in page is the first page after the splash, as in the design: no Back on it. The code and
+                // reset steps keep their way back to it.
+                if (state.mode != SignInMode.SIGN_IN) TextButton(
+                    onClick = { viewModel.openSignIn() },
                     contentPadding = PaddingValues(horizontal = 4.dp),
                 ) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, modifier = Modifier.size(16.dp))
                     Text(
-                        if (state.mode != SignInMode.SIGN_IN) t("Back to sign in") else t("Back"),
+                        t("Back to sign in"),
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium,
                         modifier = Modifier.padding(start = 6.dp),
@@ -252,7 +265,7 @@ fun SignInScreen(
                         HorizontalDivider(Modifier.weight(1f), color = MaterialTheme.colorScheme.outline)
                     }
                     SecondaryButton(onClick = onRegister, modifier = Modifier.fillMaxWidth()) {
-                        Text(t("Register"), fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                        Text(t("Register"), fontSize = 14.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onBackground)
                     }
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
                         Text(t("Saved a registration to finish later?"), fontSize = 12.sp, color = Muted)

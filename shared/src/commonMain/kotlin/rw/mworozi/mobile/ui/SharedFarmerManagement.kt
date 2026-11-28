@@ -155,91 +155,28 @@ fun SharedFarmerManagement(
         }
     }
 
+    // Signed out: the sign-in page (the first page after the splash). Register goes to the farm registration.
+    if (!signedIn) {
+        SharedSignInPage(
+            api = api,
+            json = json,
+            onSignedIn = { signedIn = true; message = "Signed in." },
+            onRegister = onBack,
+        )
+        return
+    }
+
     Scaffold { insets ->
         Column(
             modifier = Modifier.fillMaxWidth().padding(insets).verticalScroll(rememberScrollState()).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            if (signedIn) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = onBack) { Text("Back") }
-                    Text("Farmer management", style = MaterialTheme.typography.headlineSmall)
-                }
-            } else {
-                // The first page after the splash, as on Android: sign in, or register.
-                Text("Welcome back", style = MaterialTheme.typography.headlineMedium)
-                Text("Sign in to mworozi Farmer Associations.", style = MaterialTheme.typography.bodyLarge)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = onBack) { Text("Back") }
+                Text("Farmer management", style = MaterialTheme.typography.headlineSmall)
             }
             message?.let { ManagementNotice(it) }
-            if (!signedIn) {
-                if (twoStep == null) {
-                    OutlinedTextField(
-                        value = identifier,
-                        onValueChange = { identifier = it },
-                        label = { Text("Email or phone") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    PasswordTextField(
-                        value = password,
-                        onValueChange = { password = it },
-                        label = "Password",
-                    )
-                } else {
-                    OutlinedTextField(
-                        value = code,
-                        onValueChange = { code = it },
-                        label = { Text("Verification code") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-                Button(
-                    onClick = {
-                        scope.launch {
-                            loading = true
-                            formError = null
-                            try {
-                                val pendingStep = twoStep
-                                if (pendingStep == null) {
-                                    val result = api.signIn(SignInDto(identifier.trim(), password))
-                                    if (result.statusCode == 202) {
-                                        twoStep = json.decodeFromString(TwoStepDto.serializer(), result.body)
-                                        message = "Enter the code sent by ${twoStep?.method?.lowercase() ?: "email"}."
-                                    } else {
-                                        signedIn = true
-                                        password = ""
-                                        message = "Signed in."
-                                    }
-                                } else {
-                                    api.verifySignIn(VerifySignInDto(pendingStep.token, code.trim()))
-                                    twoStep = null
-                                    code = ""
-                                    password = ""
-                                    signedIn = true
-                                    message = "Signed in."
-                                }
-                            } catch (e: ResponseException) {
-                                formError = e.message ?: "Sign-in failed. Check your details and try again."
-                            } catch (e: IOException) {
-                                formError = e.message ?: "No connection. Sign-in requires internet access."
-                            } finally {
-                                loading = false
-                            }
-                        }
-                    },
-                    enabled = !loading && if (twoStep == null) identifier.isNotBlank() && password.isNotBlank() else code.isNotBlank(),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    if (loading) CircularProgressIndicator() else Text(if (twoStep == null) "Sign in" else "Verify code")
-                }
-                formError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                if (twoStep == null) {
-                    Text("New to mworozi?", style = MaterialTheme.typography.bodyMedium)
-                    OutlinedButton(onClick = onBack, modifier = Modifier.fillMaxWidth()) { Text("Register") }
-                }
-            } else if (selectedFarm == null) {
+            if (selectedFarm == null) {
                 Text("Your farms", style = MaterialTheme.typography.titleLarge)
                 if (loading) CircularProgressIndicator()
                 farms.forEach { farm ->
