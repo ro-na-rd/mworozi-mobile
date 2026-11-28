@@ -137,17 +137,29 @@ fun SharedFarmerManagement(
             loadSignedInPerson(api, store, json).value
         } catch (e: ResponseException) {
             if (e.response.status.value == 401) {
+                // Signed in a moment ago but the server does not know the session: say so, rather than silently
+                // showing the sign-in page again.
+                val hadCookie = session.read() != null
                 session.save(null)
                 clearAdminCache(store)
                 loading = false
                 signedIn = false
-                message = "Your session ended. Sign in again."
+                message = if (hadCookie) {
+                    "Your session ended. Sign in again."
+                } else {
+                    "You signed in, but this phone did not receive the session from mworozi.rw. Sign in again."
+                }
                 return@LaunchedEffect
             }
             null
         } catch (e: IOException) {
             null
         } catch (e: SerializationException) {
+            null
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // An answer the app could not read: carry on with the copy saved on this phone, if any.
             null
         }
         me = who
@@ -204,6 +216,7 @@ fun SharedFarmerManagement(
             json = json,
             onSignedIn = { signedIn = true; message = "Signed in." },
             onRegister = onBack,
+            message = message?.takeIf { it != "Signed in." && it != "Signed out." },
         )
         return
     }

@@ -82,6 +82,8 @@ internal fun SharedSignInPage(
     json: Json,
     onSignedIn: () -> Unit,
     onRegister: () -> Unit,
+    /** Why the person is back on this page (for example the session ended), shown under the title. */
+    message: String? = null,
 ) {
     val scope = rememberCoroutineScope()
     val logo = remember { decodeImageBitmap(Base64.decode(MWOROZI_LOGO_PNG_BASE64)) }
@@ -109,7 +111,12 @@ internal fun SharedSignInPage(
                     else -> "That did not work. Check the details and try again."
                 }
             } catch (e: IOException) {
-                error = "No connection. Connect to the internet to sign in."
+                error = "No connection to mworozi.rw. Connect to the internet to sign in."
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Anything else is shown as it is, so it can be reported instead of failing silently.
+                error = "Sign-in did not work: " + (e.message ?: e::class.simpleName ?: "unknown error")
             } finally {
                 busy = false
             }
@@ -152,6 +159,9 @@ internal fun SharedSignInPage(
                     Text(subtitle, fontSize = 15.sp, color = Muted)
                 }
                 notice?.let { Text(it, fontSize = 14.sp, color = Color(0xFF15803D)) }
+                if (step == SignInStep.SIGN_IN && notice == null) {
+                    message?.let { Text(it, fontSize = 14.sp, color = Color(0xFFB45309)) }
+                }
 
                 when (step) {
                     SignInStep.SIGN_IN -> {
