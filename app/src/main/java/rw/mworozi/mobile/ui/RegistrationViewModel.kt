@@ -79,7 +79,11 @@ class RegistrationViewModel(private val container: AppContainer) : ViewModel() {
     // ---- Step 1: category and role ----
 
     fun selectCategory(category: CategoryDto) {
+        // The role is kept only when the new category has it too (issue #74); its questions are then reloaded.
+        val kept = _state.value.role?.takeIf { r -> category.roles.orEmpty().any { it.code == r.code } }
+            ?.let { r -> category.roles.orEmpty().first { it.code == r.code } }
         _state.update { it.copy(category = category, role = null, questions = emptyList(), problems = emptyList()) }
+        if (kept != null) selectRole(kept)
     }
 
     fun selectRole(role: RoleDto) {
@@ -613,7 +617,7 @@ class RegistrationViewModel(private val container: AppContainer) : ViewModel() {
     private fun problemsFor(step: Step, state: RegistrationUiState): List<String> = when (step) {
         Step.ROLE -> buildList {
             if (state.category == null) add(t("Choose a category."))
-            if (state.role == null) add(t("Choose a role."))
+            if (state.role == null) add(t("Choose your role."))
         }
 
         Step.ABOUT -> buildList {
@@ -628,7 +632,8 @@ class RegistrationViewModel(private val container: AppContainer) : ViewModel() {
             if (state.isFarmer) {
                 RegistrationRules.nationalIdProblem(p.nationalId)?.let { add(it) }
                 if (p.gender == null) add(t("Choose your gender."))
-                RegistrationRules.dateProblem(p.dateOfBirth)?.let { add(it) }
+                rw.mworozi.mobile.domain.RegistrationValidation.dateOfBirthProblem(p.dateOfBirth, System.currentTimeMillis())
+                    ?.let { add(t(it)) }
                 if (p.educationLevel == null) add(t("Choose your highest level of education."))
                 if (p.hasDisability == null) add(t("Say whether you live with a disability."))
             }
@@ -662,6 +667,10 @@ class RegistrationViewModel(private val container: AppContainer) : ViewModel() {
                     )
                 }
                 addAll(RegistrationRules.answerProblems(state.questions, site.answers).map { "$label$it" })
+                // Pig farms: pigs now cannot be more than the maximum capacity (issue #79).
+                if (state.category?.code == "piggery") {
+                    rw.mworozi.mobile.domain.RegistrationValidation.pigCapacityProblem(site.answers)?.let { add("$label${t(it)}") }
+                }
                 // Apiaries: hives in use cannot be more than the modern hives on site.
                 if (state.category?.code == "apiculture") {
                     val onSite = (site.answers["modernHives"] as? JsonPrimitive)?.content?.toIntOrNull()

@@ -94,7 +94,7 @@ fun RegistrationScreen(viewModel: RegistrationViewModel, onFinished: () -> Unit)
 
     Scaffold(
         containerColor = Color.White,
-        topBar = { RegistrationHeader() },
+        topBar = { RegistrationHeader(state) },
         bottomBar = {
             if (!state.submitted) Column(Modifier.fillMaxWidth().background(Color.White).navigationBarsPadding()) {
                 HorizontalDivider(color = MaterialTheme.colorScheme.outline)
@@ -297,7 +297,7 @@ private fun SubmittedPanel(state: RegistrationUiState, vm: RegistrationViewModel
 
 /** The design's tricolour (blue, yellow, green) above the logo. */
 @Composable
-private fun RegistrationHeader() {
+private fun RegistrationHeader(state: RegistrationUiState) {
     Column(Modifier.fillMaxWidth().background(Color.White).statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().height(3.dp)) {
             Box(Modifier.weight(2f).fillMaxHeight().background(Color(0xFF02A1E3)))
@@ -313,6 +313,20 @@ private fun RegistrationHeader() {
                 contentDescription = "Republic of Rwanda · Mworozi Farmer Association",
                 modifier = Modifier.height(24.dp),
             )
+            Spacer(Modifier.weight(1f))
+            // The chosen category and role, as the design's header chip (issue #74).
+            state.category?.let { category ->
+                Text(
+                    listOfNotNull(category.name, state.role?.title).joinToString(" · "),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = BrandText,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .background(BrandText.copy(alpha = 0.08f), RoundedCornerShape(6.dp))
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                )
+            }
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outline)
     }
@@ -402,6 +416,18 @@ private fun RoleStep(state: RegistrationUiState, vm: RegistrationViewModel) {
                         description = role.description,
                         onClick = { vm.selectRole(role) },
                     )
+                }
+            }
+        }
+    }
+
+    if (state.role != null) {
+        FormCard {
+            FormHeading(t("What you need"))
+            rw.mworozi.mobile.domain.RegistrationValidation.whatYouNeed(state.category?.code).forEach { line ->
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("✓", fontSize = 13.sp, color = BrandText, fontWeight = FontWeight.SemiBold)
+                    Text(t(line), fontSize = 13.sp)
                 }
             }
         }
@@ -501,6 +527,10 @@ private fun AboutStep(state: RegistrationUiState, vm: RegistrationViewModel) {
                 p.dateOfBirth,
                 supporting = t("As on your national ID. You must be at least 16 years old.") + " (YYYY-MM-DD)",
             ) { v -> vm.updatePerson { it.copy(dateOfBirth = v) } }
+            // The age, filled in from the date of birth (issue #75).
+            rw.mworozi.mobile.domain.RegistrationValidation.ageYears(p.dateOfBirth, System.currentTimeMillis())?.let { age ->
+                Text("${t("Age")}: $age ${t("years")}", fontSize = 13.sp, color = Muted)
+            }
             Text(t("Highest level of education"), style = MaterialTheme.typography.labelLarge)
             if (state.educationOptions.isEmpty()) Text(t("Loading…"), style = MaterialTheme.typography.bodySmall)
             state.educationOptions.forEach { option ->

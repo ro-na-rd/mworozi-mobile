@@ -543,6 +543,7 @@ fun SharedRegistrationApp(
                     showManagement = true
                 },
                 onExit = onExit,
+                chip = form.category?.let { c -> listOfNotNull(c.name, form.role?.title).joinToString(" · ") },
             )
             val done = submitted
             if (done != null) {
@@ -635,9 +636,11 @@ private fun ColumnScope.RegistrationSteps(
                         onRetry = onRetryCategories,
                         onCategory = { chosen ->
                             if (f.category?.code != chosen.code) {
+                                val kept = f.role?.let { r -> chosen.roles.orEmpty().firstOrNull { it.code == r.code } }
                                 f.category = chosen
-                                f.role = null
+                                f.role = kept
                                 f.questions = emptyList()
+                                if (kept != null) onLoadQuestions(f, chosen, kept)
                                 f.associations = emptyList()
                                 f.association = ""
                                 f.helpers = emptyList()
@@ -763,6 +766,18 @@ private fun RoleStep(
         }
     }
 
+    if (form.role != null) {
+        RegCard {
+            RegCardHeading("What you need")
+            RegistrationValidation.whatYouNeed(category?.code).forEach { line ->
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("✓", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = RegBlue)
+                    Text(line, fontSize = 13.sp, lineHeight = 18.sp, color = RegInk)
+                }
+            }
+        }
+    }
+
     if (queued.isNotEmpty()) OutboxCard(queued, busy, onSendNow)
 }
 
@@ -873,6 +888,9 @@ private fun AboutStep(form: RegistrationForm, educationOptions: List<OptionDto>,
                 placeholder = "YYYY-MM-DD",
                 supporting = "As on your national ID. You must be at least 16 years old.",
             )
+            RegistrationValidation.ageYears(form.dateOfBirth, currentTimestampMillis())?.let { age ->
+                Text("Age: $age years", fontSize = 13.sp, color = RegMuted)
+            }
             if (educationOptions.isEmpty()) {
                 RegField("Highest level of education", form.educationLevel, { form.educationLevel = it })
             } else {
@@ -1457,7 +1475,7 @@ private fun SubmittedPanel(summary: SubmittedSummary, modifier: Modifier, onSign
 private fun validate(step: RegistrationStep, f: RegistrationForm): List<String> = when (step) {
     RegistrationStep.ROLE -> buildList {
         if (f.category == null) add("Choose a category.")
-        if (f.role == null) add("Choose a role.")
+        if (f.role == null) add("Choose your role.")
     }
 
     RegistrationStep.ABOUT -> buildList {
@@ -1468,7 +1486,7 @@ private fun validate(step: RegistrationStep, f: RegistrationForm): List<String> 
         if (f.isFarmer) {
             RegistrationValidation.nationalIdProblem(f.nationalId)?.let(::add)
             if (f.gender == null) add("Choose your gender.")
-            RegistrationValidation.dateProblem(f.dateOfBirth)?.let(::add)
+            RegistrationValidation.dateOfBirthProblem(f.dateOfBirth, currentTimestampMillis())?.let(::add)
             if (f.educationLevel.isBlank()) add("Choose your highest level of education.")
             if (f.hasDisability == null) add("Say whether you live with a disability.")
         }
@@ -1496,6 +1514,8 @@ private fun validate(step: RegistrationStep, f: RegistrationForm): List<String> 
             }
             val answers = answerElements(f.questions, site.answers)
             addAll(RegistrationValidation.answerProblems(f.questions, answers).map { "$label$it" })
+            // Pig farms: pigs now cannot be more than the maximum capacity (issue #79).
+            if (f.category?.code == "piggery") RegistrationValidation.pigCapacityProblem(answers)?.let { add("$label$it") }
             // Apiaries: hives in use cannot be more than the modern hives on site.
             if (f.isApiary) {
                 val onSite = site.answers["modernHives"]?.replace(Regex("[\\s,]"), "")?.toLongOrNull()

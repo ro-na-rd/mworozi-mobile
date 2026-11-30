@@ -107,7 +107,7 @@ internal fun RegFlagStripe() {
 /** The white header under the flag: the logo on the left, "Sign in" (and Exit, when the host offers it) on the right. */
 @OptIn(ExperimentalEncodingApi::class)
 @Composable
-internal fun RegHeader(onSignIn: () -> Unit, onExit: (() -> Unit)?) {
+internal fun RegHeader(onSignIn: () -> Unit, onExit: (() -> Unit)?, chip: String? = null) {
     val logo = remember { decodeImageBitmap(Base64.decode(MWOROZI_LOGO_PNG_BASE64)) }
     Column(Modifier.fillMaxWidth().background(Color.White)) {
         RegFlagStripe()
@@ -123,6 +123,17 @@ internal fun RegHeader(onSignIn: () -> Unit, onExit: (() -> Unit)?) {
                 alignment = Alignment.CenterStart,
                 modifier = Modifier.height(28.dp).weight(1f),
             )
+            // The chosen category and role, as the design's header chip (issue #74).
+            chip?.let {
+                Text(
+                    it,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = RegBlueText,
+                    maxLines = 1,
+                    modifier = Modifier.background(RegBlue.copy(alpha = 0.08f), RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 4.dp),
+                )
+            }
             onExit?.let { exit -> RegSmallButton("Exit", exit, outlined = false) }
             RegSmallButton("Sign in", onSignIn)
         }
