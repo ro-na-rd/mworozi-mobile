@@ -101,6 +101,16 @@ class MworoziHttpApi(
     /** A pig farm's records, for its dashboard. */
     suspend fun piggery(farmId: String): PigFarmDto = client.get(endpoint("me/farms/$farmId/piggery")).body()
 
+    /**
+     * Records on a pig farm: [path] is pig-records (feeding, death, treatment, vaccination, deworming, weighing) or
+     * births. The answer is the farm with the record added.
+     */
+    suspend fun pigPost(farmId: String, path: String, body: kotlinx.serialization.json.JsonObject): PigFarmDto =
+        client.post(endpoint("me/farms/$farmId/$path")) {
+            contentType(ContentType.Application.Json)
+            setBody(body)
+        }.body()
+
     /** A honey collector's or processor's business, for its dashboard. */
     suspend fun honeyBusiness(siteId: String): HoneyBusinessDto = client.get(endpoint("me/farms/$siteId/honey")).body()
 

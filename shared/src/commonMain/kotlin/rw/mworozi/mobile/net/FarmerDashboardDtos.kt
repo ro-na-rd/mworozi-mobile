@@ -20,7 +20,13 @@ data class PigFarmDto(
     val concerns: List<PigConcernDto> = emptyList(),
     val alerts: List<PigAlertDto> = emptyList(),
     val moves: List<PigMoveDto> = emptyList(),
+    val feedings: List<PigFeedingDto> = emptyList(),
+    /** Feeds to choose from when recording feeding. */
+    val feeds: List<String> = emptyList(),
 )
+
+@Serializable
+data class PigFeedingDto(val id: String = "", val date: String = "", val pen: String? = null, val feed: String? = null, val kg: Double = 0.0)
 
 @Serializable
 data class PigPenDto(val id: String = "", val code: String? = null, val name: String = "", val use: String? = null, val capacity: Int = 0)
@@ -32,6 +38,9 @@ data class PigDto(
     val category: String = "",
     val breed: String? = null,
     val sex: String? = null,
+    val born: String? = null,
+    /** Where the pig came from: born here, or bought from… */
+    val source: String? = null,
     val pen: String? = null,
     val weight: Double? = null,
     val status: String? = null,

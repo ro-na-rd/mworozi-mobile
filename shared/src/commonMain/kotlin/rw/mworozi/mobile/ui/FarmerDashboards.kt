@@ -87,6 +87,11 @@ fun FarmerDashboardScreen(
     onSessionEnded: () -> Unit = {},
 ) {
     val board = farmerBoard(farm)
+    // Pig farmers get the prototype's Pig app (P1–P9): home, my pigs, record, reports, more.
+    if (board == FarmerBoard.PIGGERY) {
+        PigAppScreen(api, store, json, farm, firstName, onBack, onSessionEnded)
+        return
+    }
     var refresh by remember { mutableStateOf(0) }
     var loading by remember(farm.id) { mutableStateOf(true) }
     var fromCache by remember(farm.id) { mutableStateOf(false) }
