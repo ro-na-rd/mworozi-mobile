@@ -1141,3 +1141,792 @@ private fun PigIcon(name: String, color: Color, modifier: Modifier) {
         }
     }
 }
+
+
+// =====================================================================================================================
+// The prototype's Broiler app (B1–B7) and Layer app (L1–L8), on the farm's real records.
+// =====================================================================================================================
+
+private enum class BirdScreen { HOME, FLOCKS, EGGS, RECORD, REPORTS, ALERTS, PROGRAMMES, MORE }
+
+/** A poultry record waiting to be sent. */
+@kotlinx.serialization.Serializable
+private data class PendingBird(val body: rw.mworozi.mobile.net.NewRecordDto, val label: String)
+
+/** Everything the poultry app shows, loaded together and kept on the phone. */
+private data class BirdData(
+    val dashboard: rw.mworozi.mobile.net.PoultryDashboardDto,
+    val records: List<rw.mworozi.mobile.net.FarmRecordDto>,
+    val eggs: rw.mworozi.mobile.net.EggProductionDto?,
+    val feed: rw.mworozi.mobile.net.FeedInventoryDto?,
+    val sales: rw.mworozi.mobile.net.SalesDto?,
+    val schedules: List<rw.mworozi.mobile.net.BatchScheduleDto>,
+    val concerns: List<rw.mworozi.mobile.net.HealthConcernDto>,
+)
+
+/**
+ * The poultry farmer's app: the prototype's Broiler app (B1 Home, B2 My flocks, B3 Add record, B4 Reports, B5 Alerts,
+ * B6 Government support, B7 More) and, for layers, the Layer app (L1–L8, with L4 Egg production). Shared by Android
+ * and iOS; records are sent to the server, or kept on the phone until there is signal.
+ */
+@Composable
+fun PoultryAppScreen(
+    api: MworoziHttpApi,
+    store: KeyValueStore,
+    json: Json,
+    farm: FarmDto,
+    firstName: String,
+    onBack: (() -> Unit)?,
+    onSessionEnded: () -> Unit = {},
+) {
+    val scope = rememberCoroutineScope()
+    val pendingKey = "bird.pending.${farm.id}"
+    val pendingSerializer = ListSerializer(PendingBird.serializer())
+    fun readPending(): List<PendingBird> =
+        store.getString(pendingKey)?.let { runCatching { json.decodeFromString(pendingSerializer, it) }.getOrNull() }.orEmpty()
+
+    var data by remember(farm.id) { mutableStateOf<BirdData?>(null) }
+    var loading by remember(farm.id) { mutableStateOf(true) }
+    var fromCache by remember(farm.id) { mutableStateOf(false) }
+    var message by remember(farm.id) { mutableStateOf<String?>(null) }
+    var pending by remember(farm.id) { mutableStateOf(readPending()) }
+    var refresh by remember { mutableStateOf(0) }
+    var screen by remember { mutableStateOf(BirdScreen.HOME) }
+    var flock by remember { mutableStateOf<String?>(null) }
+    var recordKind by remember { mutableStateOf<String?>(null) }
+    var eggHouse by remember { mutableStateOf<String?>(null) }
+    var toast by remember { mutableStateOf<String?>(null) }
+    var dismissed by remember { mutableStateOf(setOf<String>()) }
+    val today = kigaliToday()
+
+    fun savePending(list: List<PendingBird>) {
+        pending = list
+        if (list.isEmpty()) store.remove(pendingKey) else store.putString(pendingKey, json.encodeToString(pendingSerializer, list))
+    }
+
+    suspend fun flush() {
+        var left = readPending()
+        while (left.isNotEmpty()) {
+            try {
+                api.addRecord(farm.id, left.first().body)
+                left = left.drop(1)
+                savePending(left)
+            } catch (e: IOException) {
+                return
+            } catch (e: ResponseException) {
+                message = t("Not saved by the server") + ": ${left.first().label}"
+                left = left.drop(1)
+                savePending(left)
+            }
+        }
+    }
+
+    LaunchedEffect(farm.id, refresh) {
+        loading = true
+        try {
+            flush()
+            val key = "farmer.bird.${farm.id}"
+            val dash = cached("$key.dashboard", rw.mworozi.mobile.net.PoultryDashboardDto.serializer(), store, json) { api.poultryDashboard(farm.id) }
+            suspend fun <T> optional(name: String, serializer: kotlinx.serialization.KSerializer<T>, fetch: suspend () -> T): T? =
+                try { cached("$key.$name", serializer, store, json, fetch).value } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; null }
+            val layer = farm.production == "layer" || dash.value.batches.any { it.eggs > 0 }
+            data = BirdData(
+                dashboard = dash.value,
+                records = optional("records", ListSerializer(rw.mworozi.mobile.net.FarmRecordDto.serializer())) { api.farmRecords(farm.id) }.orEmpty(),
+                eggs = if (layer) optional("eggs", rw.mworozi.mobile.net.EggProductionDto.serializer()) { api.eggs(farm.id) } else null,
+                feed = optional("feed", rw.mworozi.mobile.net.FeedInventoryDto.serializer()) { api.feed(farm.id) },
+                sales = optional("sales", rw.mworozi.mobile.net.SalesDto.serializer()) { api.sales(farm.id) },
+                schedules = optional("vaccinations", ListSerializer(rw.mworozi.mobile.net.BatchScheduleDto.serializer())) { api.vaccinations(farm.id) }.orEmpty(),
+                concerns = optional("concerns", ListSerializer(rw.mworozi.mobile.net.HealthConcernDto.serializer())) { api.concerns(farm.id) }.orEmpty(),
+            )
+            fromCache = dash.fromCache
+            message = dash.warning
+        } catch (e: ResponseException) {
+            message = when (e.response.status.value) {
+                401 -> { onSessionEnded(); null }
+                403 -> t("This farm is waiting for approval. Its records open once it is approved.")
+                else -> t("The server is not available. Try again later.")
+            }
+        } catch (e: IOException) {
+            message = t("No connection, and nothing is saved on this phone yet. Connect once to load it.")
+        } catch (e: SerializationException) {
+            message = t("The server sent an answer the app does not understand.")
+        }
+        loading = false
+    }
+    LaunchedEffect(toast) {
+        if (toast != null) {
+            kotlinx.coroutines.delay(3000)
+            toast = null
+        }
+    }
+
+    fun save(body: rw.mworozi.mobile.net.NewRecordDto, label: String) {
+        scope.launch {
+            try {
+                val saved = api.addRecord(farm.id, body)
+                data = data?.let { it.copy(records = listOf(saved) + it.records) }
+                toast = "✓ " + t("Saved") + ": $label"
+                recordKind = null
+            } catch (e: IOException) {
+                savePending(readPending() + PendingBird(body, label))
+                // Shown as done today on this phone too.
+                data = data?.let {
+                    it.copy(records = listOf(rw.mworozi.mobile.net.FarmRecordDto(type = body.type, batchId = body.batchId, recordedOn = body.recordedOn, quantity = body.quantity)) + it.records)
+                }
+                toast = "✓ " + t("Saved on this phone. Sends when you have signal.")
+                recordKind = null
+            } catch (e: ResponseException) {
+                val reason = runCatching { e.response.bodyAsText() }.getOrNull()
+                    ?.let { Regex("\"message\"\\s*:\\s*\\[?\"([^\"]+)\"").find(it)?.groupValues?.get(1) }
+                toast = "! " + (reason ?: t("The server did not accept this record. Check the details."))
+            }
+        }
+    }
+
+    val d = data
+    val layer = farm.production == "layer" || d?.dashboard?.batches?.any { it.eggs > 0 } == true
+    val active = d?.dashboard?.batches.orEmpty().filter { it.currentChicks > 0 }
+    val daily = if (layer) listOf("EGGS", "FEED", "WATER", "MORTALITY") else listOf("FEED", "MORTALITY", "WEIGHT")
+    fun doneToday(batchId: String, type: String) = d?.records.orEmpty().any { it.batchId == batchId && it.type == type && it.recordedOn == today }
+    val alerts = d?.let { birdAlerts(it, today) }.orEmpty().filter { it.id !in dismissed }
+    val tasks = buildList {
+        active.forEach { b ->
+            daily.forEach { type ->
+                if (!doneToday(b.id, type)) add(PigNotice("t-${b.id}-$type", today, "${birdRecordTitle(type, layer)} · ${houseOf(b)}", "", PigTone.WARN, "$type|${b.id}"))
+            }
+        }
+        d?.schedules.orEmpty().forEach { s ->
+            s.doses.filter { it.givenOn == null && it.due.isNotBlank() && it.due <= plusDays(today, 7) }.forEach { dose ->
+                add(PigNotice("v-${s.batchId}-${dose.key}", dose.due, "${dose.name} · ${s.houseName ?: "${t("House")} ${s.house ?: ""}"} · ${dose.due}", "", PigTone.INFO, null))
+            }
+        }
+    }
+
+    Column(Modifier.fillMaxSize().background(Color.White)) {
+        FarmAppHeader(
+            title = when (screen) {
+                BirdScreen.HOME -> if (firstName.isNotBlank()) "${t("Hello")}, $firstName" else t("Hello")
+                BirdScreen.FLOCKS -> t("My flocks")
+                BirdScreen.EGGS -> t("Eggs today")
+                BirdScreen.RECORD -> recordKind?.substringBefore('|')?.let { birdRecordTitle(it, layer) } ?: t("Add record")
+                BirdScreen.REPORTS -> t("Reports")
+                BirdScreen.ALERTS -> t("Alerts")
+                BirdScreen.PROGRAMMES -> t("Government support")
+                BirdScreen.MORE -> t("More")
+            },
+            subtitle = farm.name,
+            alerts = alerts.size,
+            onBell = { screen = BirdScreen.ALERTS },
+            onBack = onBack?.takeIf { screen == BirdScreen.HOME },
+        )
+        Box(Modifier.weight(1f).fillMaxWidth().background(PigBg)) {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                message?.let { item { DashNote(it) } }
+                if (d == null) {
+                    item { if (loading) Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = PigNavy) } }
+                } else {
+                    when (screen) {
+                        BirdScreen.HOME -> birdHome(d, farm, layer, active, today, tasks,
+                            onRecord = { screen = BirdScreen.RECORD; recordKind = null },
+                            onTask = { kind -> kind?.let { k -> flock = k.substringAfter('|'); recordKind = k.substringBefore('|'); screen = BirdScreen.RECORD } ?: run { screen = BirdScreen.ALERTS } },
+                            onEggs = { screen = BirdScreen.EGGS })
+                        BirdScreen.FLOCKS -> birdFlocks(d, layer, onRecord = { id -> flock = id; recordKind = null; screen = BirdScreen.RECORD })
+                        BirdScreen.EGGS -> birdEggs(d, today, eggHouse, { eggHouse = it }, onAdd = { screen = BirdScreen.RECORD; recordKind = "EGGS" })
+                        BirdScreen.RECORD -> birdRecord(active, layer, flock ?: active.firstOrNull()?.id, { flock = it }, recordKind, { recordKind = it }, ::doneToday, today, ::save)
+                        BirdScreen.REPORTS -> birdReports(d, layer)
+                        BirdScreen.ALERTS -> alertsScreen(alerts, onDismiss = { dismissed = dismissed + it }, onAct = { kind ->
+                            screen = BirdScreen.RECORD
+                            recordKind = kind
+                        })
+                        BirdScreen.PROGRAMMES -> programmesScreen()
+                        BirdScreen.MORE -> birdMore(farm, layer, alerts.size, pending.size, fromCache, loading, d,
+                            go = { screen = it }, onSync = { refresh++ })
+                    }
+                }
+            }
+            toast?.let { msg ->
+                Box(
+                    Modifier.align(Alignment.BottomCenter).padding(16.dp)
+                        .background(if (msg.startsWith("!")) Color(0xFFB42323) else PigInk, RoundedCornerShape(10.dp))
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                ) { Text(msg, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color.White) }
+            }
+        }
+        FarmAppNav(
+            items = listOf(
+                Triple("home", "home", t("Home")),
+                Triple("flocks", "barn", t("My Flocks")),
+                Triple("record", "plus", t("Record")),
+                Triple("reports", "chart", t("Reports")),
+                Triple("more", "menu", t("More")),
+            ),
+            current = when (screen) {
+                BirdScreen.HOME, BirdScreen.EGGS -> "home"
+                BirdScreen.FLOCKS -> "flocks"
+                BirdScreen.RECORD -> "record"
+                BirdScreen.REPORTS -> "reports"
+                else -> "more"
+            },
+            onSelect = { key ->
+                screen = when (key) {
+                    "home" -> BirdScreen.HOME
+                    "flocks" -> BirdScreen.FLOCKS
+                    "record" -> { recordKind = null; BirdScreen.RECORD }
+                    "reports" -> BirdScreen.REPORTS
+                    else -> BirdScreen.MORE
+                }
+            },
+        )
+    }
+}
+
+private fun houseOf(b: rw.mworozi.mobile.net.BatchDto): String = b.houseName?.takeIf { it.isNotBlank() } ?: "${t("House")} ${b.house}"
+
+private fun birdRecordTitle(type: String, layer: Boolean): String = when (type) {
+    "EGGS" -> t("Eggs")
+    "FEED" -> t("Feed")
+    "WATER" -> t("Water")
+    "MORTALITY" -> t("Dead chicks")
+    "WEIGHT" -> t("Chick weight")
+    "TEMPERATURE" -> t("Temperature")
+    else -> type
+}
+
+private fun birdIcon(type: String): String = when (type) {
+    "EGGS" -> "🥚"
+    "FEED" -> "🌾"
+    "WATER" -> "💧"
+    "MORTALITY" -> "✝"
+    "WEIGHT" -> "⚖"
+    else -> "🌡"
+}
+
+// ---------- B1 / L1 Home ----------
+
+private fun LazyListScope.birdHome(
+    d: BirdData,
+    farm: FarmDto,
+    layer: Boolean,
+    active: List<rw.mworozi.mobile.net.BatchDto>,
+    today: String,
+    tasks: List<PigNotice>,
+    onRecord: () -> Unit,
+    onTask: (String?) -> Unit,
+    onEggs: () -> Unit,
+) {
+    item { VerifiedLine(farm.approved) }
+    item { BigButton("＋  " + t("Add record"), onClick = onRecord) }
+    item {
+        val deadToday = d.records.filter { it.type == "MORTALITY" && it.recordedOn == today }.sumOf { (it.quantity ?: 0.0).toInt() }
+        val live = active.sumOf { it.currentChicks }
+        PigSection(t("Summary")) {
+            if (layer) {
+                val eggsToday = d.eggs?.days?.firstOrNull { it.date == today }?.collected
+                    ?: d.records.filter { it.type == "EGGS" && it.recordedOn == today }.sumOf { (it.quantity ?: 0.0).toInt() }
+                PigCards(
+                    listOf(t("Flocks") to "${active.size}", t("Live chicks") to dashCount(live), t("Eggs today") to dashCount(eggsToday), t("Dead today") to "$deadToday"),
+                    warnIndex = if (deadToday > 10) 3 else -1,
+                )
+                TextLink(t("Egg production") + " ›", onEggs)
+            } else {
+                val weights = active.mapNotNull { it.averageWeightKg }
+                PigCards(
+                    listOf(
+                        t("Flocks") to "${active.size}",
+                        t("Live chicks") to dashCount(live),
+                        t("Dead today") to "$deadToday",
+                        t("Average weight") to (weights.takeIf { it.isNotEmpty() }?.average()?.let { "${dashDecimal(it)} kg" } ?: "—"),
+                    ),
+                    warnIndex = if (deadToday > 15) 2 else -1,
+                )
+            }
+        }
+    }
+    item {
+        PigSection(t("To do today")) {
+            if (tasks.isEmpty()) Text("✓ " + t("All today's records are done"), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color(0xFF1D6B3B))
+            tasks.take(5).forEach { task -> TaskRow(task.title, task.tone) { onTask(task.kind) } }
+        }
+    }
+}
+
+// ---------- B2 / L2 My flocks ----------
+
+private fun LazyListScope.birdFlocks(d: BirdData, layer: Boolean, onRecord: (String) -> Unit) {
+    val batches = d.dashboard.batches.sortedByDescending { it.placedOn }
+    if (batches.isEmpty()) item { DashMuted(t("No flock yet. Register the first placement of chicks.")) }
+    batches.forEach { b ->
+        val activeFlock = b.currentChicks > 0
+        item {
+            PigArticle(
+                title = houseOf(b),
+                id = b.code,
+                badge = when {
+                    !activeFlock -> t("Empty · ready")
+                    layer && b.eggs > 0 -> t("Laying")
+                    !layer && b.ageDays >= 35 -> t("Ready to sell")
+                    b.ageDays < 14 -> t("Young chicks")
+                    else -> t("Growing")
+                },
+                tone = when {
+                    !activeFlock -> PigTone.MUTE
+                    !layer && b.ageDays >= 35 -> PigTone.INFO
+                    b.mortalityRate > 5 -> PigTone.WARN
+                    else -> PigTone.OK
+                },
+                facts = listOfNotNull(
+                    t("Placed") to "${dashCount(b.chicksPlaced)} · ${b.placedOn}",
+                    t("Age") to if (activeFlock) "${b.ageDays} " + t("days") else "—",
+                    t("Live now") to if (activeFlock) dashCount(b.currentChicks) else t("Sold"),
+                    t("Died") to "${dashCount(b.mortality)} · ${dashDecimal(b.mortalityRate)}%",
+                    b.averageWeightKg?.let { t("Average weight") to "${dashDecimal(it)} kg" },
+                    if (layer) t("Eggs") to dashCount(b.eggs) else null,
+                ),
+                action = if (activeFlock) t("Add record") to { onRecord(b.id) } else null,
+            )
+        }
+    }
+}
+
+// ---------- L4 Egg production ----------
+
+private fun LazyListScope.birdEggs(d: BirdData, today: String, house: String?, onHouse: (String?) -> Unit, onAdd: () -> Unit) {
+    val rows = d.eggs?.rows.orEmpty()
+    val latest = rows.maxOfOrNull { it.date } ?: today
+    val dayRows = rows.filter { it.date == latest }
+    val houses = dayRows.mapNotNull { it.houseName ?: it.house?.let { h -> "${t("House")} $h" } }.distinct()
+    item {
+        Row(Modifier.fillMaxWidth().background(PigBg, RoundedCornerShape(11.dp)).padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            (listOf<String?>(null) + houses).forEach { h ->
+                val on = h == house
+                Box(
+                    Modifier.weight(1f).height(44.dp).clip(RoundedCornerShape(9.dp)).background(if (on) Color.White else Color(0xFFE4E4E7)).clickable { onHouse(h) },
+                    contentAlignment = Alignment.Center,
+                ) { Text(h ?: t("All"), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = PigInk, maxLines = 1) }
+            }
+        }
+    }
+    val shown = dayRows.filter { house == null || (it.houseName ?: "${t("House")} ${it.house}") == house }
+    val collected = shown.sumOf { it.collected }
+    val broken = shown.sumOf { it.broken }
+    val rejected = shown.sumOf { it.rejected }
+    val saleable = shown.sumOf { it.saleable }
+    item {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                EggTile(t("Collected"), collected, Color.White, PigInk, Modifier.weight(1f))
+                EggTile(t("Broken"), broken, Color(0xFFFCEBEA), Color(0xFFB42323), Modifier.weight(1f))
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                EggTile(t("Rejected"), rejected, Color(0xFFFFF3D1), Color(0xFF7A4E00), Modifier.weight(1f))
+                EggTile(t("For sale"), saleable, Color(0xFFE6F2EA), Color(0xFF1D6B3B), Modifier.weight(1f))
+            }
+        }
+    }
+    item {
+        Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color.White).padding(14.dp)) {
+            Text("${dashCount(saleable / 30)} " + t("trays") + (if (saleable % 30 > 0) " + ${saleable % 30} " + t("eggs") else "") + " " + t("for sale"), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = PigInk)
+        }
+    }
+    item {
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color.White).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(t("Eggs collected") + " · $latest", fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, color = PigInk)
+            if (shown.isEmpty()) DashMuted(t("No eggs recorded yet today."))
+            shown.forEach { r ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(r.houseName ?: "${t("House")} ${r.house ?: ""}", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = PigInk, modifier = Modifier.weight(1f))
+                    Text(dashCount(r.collected), fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = PigInk)
+                }
+            }
+            BigButton("＋ " + t("Add eggs"), outlined = true, onClick = onAdd)
+        }
+    }
+    val days = d.eggs?.days.orEmpty().sortedBy { it.date }.takeLast(7)
+    if (days.isNotEmpty()) {
+        item {
+            PigSection(t("Eggs per day")) {
+                val max = days.maxOf { it.collected }.coerceAtLeast(1)
+                days.forEach { BarRow(it.date.takeLast(5), it.collected, max, warn = it.missing) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EggTile(label: String, value: Int, bg: Color, fg: Color, modifier: Modifier) {
+    Column(modifier.clip(RoundedCornerShape(14.dp)).background(bg).padding(14.dp)) {
+        Text(label, fontSize = 14.sp, color = PigMuted)
+        androidx.compose.material3.Text(dashCount(value), fontSize = 28.sp, fontWeight = FontWeight.ExtraBold, color = fg)
+    }
+}
+
+// ---------- B3 / L3 Add record ----------
+
+private fun LazyListScope.birdRecord(
+    active: List<rw.mworozi.mobile.net.BatchDto>,
+    layer: Boolean,
+    flock: String?,
+    onFlock: (String) -> Unit,
+    kind: String?,
+    onKind: (String?) -> Unit,
+    doneToday: (String, String) -> Boolean,
+    today: String,
+    save: (rw.mworozi.mobile.net.NewRecordDto, String) -> Unit,
+) {
+    if (active.isEmpty()) {
+        item { DashMuted(t("No flock on the farm now. Records start when chicks are placed.")) }
+        return
+    }
+    val current = active.firstOrNull { it.id == flock } ?: active.first()
+    item {
+        Row(Modifier.fillMaxWidth().background(PigBg, RoundedCornerShape(11.dp)).padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            active.forEach { b ->
+                val on = b.id == current.id
+                Box(
+                    Modifier.weight(1f).height(48.dp).clip(RoundedCornerShape(9.dp)).background(if (on) Color.White else Color(0xFFE4E4E7)).clickable { onFlock(b.id) },
+                    contentAlignment = Alignment.Center,
+                ) { Text(houseOf(b), fontSize = 16.sp, fontWeight = FontWeight.Bold, color = PigInk, maxLines = 1) }
+            }
+        }
+    }
+    val kinds = if (layer) listOf("EGGS", "FEED", "WATER", "MORTALITY", "TEMPERATURE", "WEIGHT") else listOf("FEED", "MORTALITY", "WEIGHT", "WATER")
+    if (kind == null) {
+        item { SubTitle(t("What do you want to record?")) }
+        kinds.chunked(2).forEach { pair ->
+            item {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    pair.forEach { k ->
+                        Column(
+                            Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).background(Color.White).clickable { onKind(k) }.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            androidx.compose.material3.Text(birdIcon(k), fontSize = 26.sp)
+                            Text(birdRecordTitle(k, layer), fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = PigInk)
+                            if (doneToday(current.id, k)) Text("✓ " + t("done today"), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color(0xFF1D6B3B))
+                        }
+                    }
+                    if (pair.size == 1) Spacer(Modifier.weight(1f))
+                }
+            }
+        }
+        item { Text(t("Works without internet. Sends when you have signal."), fontSize = 13.sp, color = PigMuted) }
+    } else {
+        item { Text("‹ " + t("Back"), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = PigNavy, modifier = Modifier.clickable { onKind(null) }.padding(vertical = 4.dp)) }
+        item { BirdForm(current, kind, layer, today, save) }
+    }
+}
+
+@Composable
+private fun BirdForm(b: rw.mworozi.mobile.net.BatchDto, kind: String, layer: Boolean, today: String, save: (rw.mworozi.mobile.net.NewRecordDto, String) -> Unit) {
+    var a by remember(kind, b.id) { mutableStateOf("") }
+    var c by remember(kind, b.id) { mutableStateOf("") }
+    var e by remember(kind, b.id) { mutableStateOf("") }
+    var choice by remember(kind, b.id) { mutableStateOf("") }
+    var error by remember(kind, b.id) { mutableStateOf<String?>(null) }
+    PigSection(birdRecordTitle(kind, layer) + " · ${houseOf(b)} · " + t("today")) {
+        when (kind) {
+            "EGGS" -> {
+                Input(t("Eggs collected"), a, KeyboardType.Number, "e.g. 1050") { a = it }
+                Input(t("Broken"), c, KeyboardType.Number, "e.g. 8") { c = it }
+                Input(t("Rejected (dirty, small, soft)"), e, KeyboardType.Number, "e.g. 20") { e = it }
+            }
+            "FEED" -> {
+                val feeds = if (layer) listOf("Layer feed", "Pre-layer", "Grower", "Chick feed") else listOf("Starter", "Grower", "Finisher")
+                Picker(t("Feed type"), feeds.map { it to t(it) }, choice.ifEmpty { feeds.first() }) { choice = it }
+                Input(t("Feed used (kg)"), a, KeyboardType.Decimal, if (layer) "e.g. 960" else "e.g. 580") { a = it }
+            }
+            "WATER" -> Input(t("Water used (litres)"), a, KeyboardType.Decimal, "e.g. 1900") { a = it }
+            "MORTALITY" -> {
+                Input(t("How many chicks died?"), a, KeyboardType.Number, "e.g. 3") { a = it }
+                val causes = listOf("Not known", "Too hot or too cold", "Looked sick", "Crushed / piled up", "Pecked by others")
+                Picker(t("Why?"), causes.map { it to t(it) }, choice.ifEmpty { causes.first() }) { choice = it }
+            }
+            "WEIGHT" -> {
+                Input(t("Average weight (grams)"), a, KeyboardType.Number, "e.g. 2050") { a = it }
+                Input(t("Chicks weighed"), c, KeyboardType.Number, "e.g. 50") { c = it }
+            }
+            else -> {
+                Input(t("Temperature (°C)"), a, KeyboardType.Decimal, "e.g. 24") { a = it }
+                val times = listOf("Morning", "Afternoon", "Evening")
+                Picker(t("When?"), times.map { it to t(it) }, choice.ifEmpty { times.first() }) { choice = it }
+            }
+        }
+        error?.let { Text(it, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFB42323)) }
+        BigButton(t("Save")) {
+            val number = a.replace(",", "").trim().toDoubleOrNull()
+            fun whole(s: String) = s.replace(",", "").trim().takeIf { it.isNotEmpty() }?.toLongOrNull()
+            error = null
+            if (number == null || number < 0) { error = t("Enter a number, zero or more."); return@BigButton }
+            val details: JsonObject? = when (kind) {
+                "EGGS" -> buildJsonObject { whole(c)?.let { put("broken", it) }; whole(e)?.let { put("rejected", it) } }
+                "FEED" -> buildJsonObject { put("feedType", choice.ifEmpty { if (layer) "Layer feed" else "Starter" }) }
+                "MORTALITY" -> buildJsonObject { put("cause", choice.ifEmpty { "Not known" }) }
+                "WEIGHT" -> {
+                    val weighed = whole(c)
+                    if (weighed == null || weighed <= 0) { error = t("Enter how many chicks were weighed (a whole number, more than zero)."); return@BigButton }
+                    buildJsonObject { put("chicksWeighed", weighed) }
+                }
+                "TEMPERATURE" -> buildJsonObject { put("timeOfDay", choice.ifEmpty { "Morning" }) }
+                else -> null
+            }
+            if ((kind == "EGGS" || kind == "MORTALITY") && number % 1.0 != 0.0) { error = t("Enter a whole number."); return@BigButton }
+            // The prototype asks chick weight in grams; the server keeps kg.
+            val quantity = if (kind == "WEIGHT") number / 1000.0 else number
+            save(
+                rw.mworozi.mobile.net.NewRecordDto(type = kind, batchId = b.id, recordedOn = today, quantity = quantity, details = details),
+                "${birdRecordTitle(kind, layer)} · ${houseOf(b)}",
+            )
+        }
+        Text(t("Works without internet. Sends when you have signal."), fontSize = 13.sp, color = PigMuted)
+    }
+}
+
+// ---------- B4 / L5 Reports ----------
+
+private fun LazyListScope.birdReports(d: BirdData, layer: Boolean) {
+    val active = d.dashboard.batches.filter { it.currentChicks > 0 }
+    item {
+        PigCards(
+            listOf(
+                t("Live chicks") to dashCount(active.sumOf { it.currentChicks }),
+                t("Died") to "${dashDecimal(d.dashboard.mortalityRate)}%",
+                if (layer) t("Eggs in store") to dashCount(d.eggs?.stock ?: 0) else t("Average weight") to (active.mapNotNull { it.averageWeightKg }.takeIf { it.isNotEmpty() }?.average()?.let { "${dashDecimal(it)} kg" } ?: "—"),
+                t("Feed used") to "${dashCount(active.sumOf { it.feedKg }.toInt())} kg",
+            ),
+            warnIndex = if (d.dashboard.mortalityRate > 5) 1 else -1,
+        )
+    }
+    fun byDay(type: String) = d.records.filter { it.type == type }.groupBy { it.recordedOn }
+        .mapValues { e -> e.value.sumOf { it.quantity ?: 0.0 } }.entries.sortedBy { it.key }.takeLast(7)
+    item {
+        val feed = byDay("FEED")
+        PigSection(t("Feed per day (kg)")) {
+            if (feed.isEmpty()) DashMuted(t("No feeding recorded yet."))
+            val max = feed.maxOfOrNull { it.value }?.toInt()?.coerceAtLeast(1) ?: 1
+            feed.forEach { (day, kg) -> BarRow(day.takeLast(5), kg.toInt(), max) }
+        }
+    }
+    item {
+        val deaths = byDay("MORTALITY")
+        PigSection(t("Chicks dead per day")) {
+            if (deaths.isEmpty()) DashMuted(t("No death recorded. Well done."))
+            val max = deaths.maxOfOrNull { it.value }?.toInt()?.coerceAtLeast(1) ?: 1
+            deaths.forEach { (day, n) -> BarRow(day.takeLast(5), n.toInt(), max, warn = n >= 10) }
+        }
+    }
+    if (layer) {
+        item {
+            val days = d.eggs?.days.orEmpty().sortedBy { it.date }.takeLast(7)
+            PigSection(t("Eggs per day")) {
+                if (days.isEmpty()) DashMuted(t("No eggs recorded yet."))
+                val max = days.maxOfOrNull { it.collected }?.coerceAtLeast(1) ?: 1
+                days.forEach { BarRow(it.date.takeLast(5), it.collected, max) }
+            }
+        }
+    } else {
+        item {
+            val weights = d.records.filter { it.type == "WEIGHT" }.sortedBy { it.recordedOn }.takeLast(7)
+            PigSection(t("Chick weight (kg)")) {
+                if (weights.isEmpty()) DashMuted(t("No weighing recorded yet."))
+                val max = ((weights.maxOfOrNull { it.quantity ?: 0.0 } ?: 1.0) * 100).toInt().coerceAtLeast(1)
+                weights.forEach { BarRow(it.recordedOn.takeLast(5), ((it.quantity ?: 0.0) * 100).toInt(), max) }
+                if (weights.isNotEmpty()) DashMuted(t("Bars in hundredths of a kg."))
+            }
+        }
+    }
+    item {
+        val sales = d.sales?.sales.orEmpty().sortedByDescending { it.soldOn }
+        PigSection(if (layer) t("Egg sales") else t("Chicks sold"), "${sales.size}") {
+            if (sales.isEmpty()) DashMuted(t("No sale recorded yet."))
+            sales.take(5).forEach { s -> Text("${s.soldOn} · ${s.customer}" + (if (s.kg > 0) " · ${dashDecimal(s.kg)} kg" else ""), fontSize = 14.sp, color = PigInk) }
+        }
+    }
+}
+
+// ---------- B5 / L6 Alerts ----------
+
+private fun birdAlerts(d: BirdData, today: String): List<PigNotice> = buildList {
+    d.concerns.filter { !it.status.equals("RESOLVED", true) && !it.status.equals("CLOSED", true) }.forEach {
+        add(PigNotice("c-${it.id}", it.noticedOn, "${it.concern} · ${it.houseName ?: "${t("House")} ${it.house ?: ""}"}", "${it.birdsAffected} " + t("birds affected"), PigTone.BAD, null))
+    }
+    d.schedules.forEach { s ->
+        s.doses.filter { it.givenOn == null && it.due.isNotBlank() && it.due < today }.forEach { dose ->
+            add(PigNotice("v-${s.batchId}-${dose.key}", dose.due, t("Vaccine is late") + " · ${dose.name}", s.houseName ?: "${t("House")} ${s.house ?: ""}", PigTone.WARN, null))
+        }
+    }
+    d.dashboard.batches.filter { it.currentChicks > 0 && it.mortalityRate > 5 }.forEach {
+        add(PigNotice("m-${it.id}", today, t("Too many chicks died") + " · ${houseOf(it)}", "${dashDecimal(it.mortalityRate)}% · " + t("ask your vet"), PigTone.BAD, null))
+    }
+    d.feed?.stocks.orEmpty().filter { it.low }.forEach {
+        add(PigNotice("f-${it.feedType}", today, t("Feed is running low") + " · ${it.feedType}", "${it.daysLeft ?: 0} " + t("days left"), PigTone.WARN, null))
+    }
+}.sortedByDescending { it.date }
+
+// ---------- B7 / L8 More ----------
+
+private fun LazyListScope.birdMore(
+    farm: FarmDto,
+    layer: Boolean,
+    alerts: Int,
+    pending: Int,
+    fromCache: Boolean,
+    loading: Boolean,
+    d: BirdData,
+    go: (BirdScreen) -> Unit,
+    onSync: () -> Unit,
+) {
+    item {
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color.White)) {
+            buildList {
+                add(Triple(t("Alerts"), alerts) { go(BirdScreen.ALERTS) })
+                if (layer) add(Triple(t("Egg production"), 0) { go(BirdScreen.EGGS) })
+                add(Triple(t("Government support"), 0) { go(BirdScreen.PROGRAMMES) })
+            }.forEachIndexed { i, (label, count, action) ->
+                if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(PigLine))
+                Row(Modifier.fillMaxWidth().clickable(onClick = action).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(label, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = PigInk, modifier = Modifier.weight(1f))
+                    if (count > 0) {
+                        Box(Modifier.background(Color(0xFFB42323), CircleShape).padding(horizontal = 8.dp, vertical = 2.dp)) {
+                            androidx.compose.material3.Text("$count", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                        }
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    Text("›", fontSize = 20.sp, color = PigMuted)
+                }
+            }
+        }
+    }
+    d.feed?.stocks?.takeIf { it.isNotEmpty() }?.let { stocks ->
+        item {
+            PigSection(t("Feed in store")) {
+                stocks.forEach { s -> Text("${s.feedType}: ${dashDecimal(s.stockKg)} kg" + (s.daysLeft?.let { " · $it " + t("days left") } ?: ""), fontSize = 14.sp, color = if (s.low) Color(0xFFB42323) else PigInk) }
+            }
+        }
+    }
+    item {
+        PigSection(t("My farm")) {
+            Text(listOfNotNull(farm.name, farm.code, farm.association).joinToString(" · "), fontSize = 14.sp, color = PigInk)
+            Text(if (farm.approved) "✓ " + t("Verified") else t("Waiting for approval"), fontSize = 13.sp, color = PigMuted)
+        }
+    }
+    item { SyncRow(pending, fromCache, loading, onSync) }
+}
+
+// ---------- the parts the poultry app shares with the pig app ----------
+
+@Composable
+private fun FarmAppHeader(title: String, subtitle: String, alerts: Int, onBell: () -> Unit, onBack: (() -> Unit)?) {
+    Column(Modifier.fillMaxWidth().background(PigNavy)) {
+        Row(Modifier.fillMaxWidth().height(4.dp)) {
+            Box(Modifier.weight(2f).fillMaxHeight().background(Color(0xFF02A1E3)))
+            Box(Modifier.weight(1f).fillMaxHeight().background(Color(0xFFFAD201)))
+            Box(Modifier.weight(1f).fillMaxHeight().background(Color(0xFF20603D)))
+        }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            onBack?.let { Text("‹", fontSize = 30.sp, color = Color.White, modifier = Modifier.clickable(onClick = it).padding(end = 10.dp)) }
+            Column(Modifier.weight(1f)) {
+                Text(title, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
+                Text(subtitle, fontSize = 13.sp, color = Color(0xFFC9D6E6))
+            }
+            Box(
+                Modifier.clip(RoundedCornerShape(8.dp)).border(BorderStroke(1.dp, Color(0xFF8FA9C7)), RoundedCornerShape(8.dp))
+                    .clickable { Lang.select(if (Lang.code == "rw") "en" else "rw") }.padding(horizontal = 12.dp, vertical = 10.dp),
+            ) { androidx.compose.material3.Text(if (Lang.code == "rw") "RW" else "EN", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color.White) }
+            Spacer(Modifier.width(8.dp))
+            Box(Modifier.clip(CircleShape).clickable(onClick = onBell).padding(6.dp)) {
+                PigIcon("bell", Color.White, Modifier.size(26.dp))
+                if (alerts > 0) {
+                    Box(Modifier.align(Alignment.TopEnd).size(18.dp).background(Color(0xFFFAD201), CircleShape), contentAlignment = Alignment.Center) {
+                        androidx.compose.material3.Text("$alerts", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = PigInk)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FarmAppNav(items: List<Triple<String, String, String>>, current: String, onSelect: (String) -> Unit) {
+    Box(Modifier.fillMaxWidth().height(1.dp).background(PigLine))
+    Row(Modifier.fillMaxWidth().background(Color.White).padding(vertical = 6.dp)) {
+        items.forEach { (key, icon, label) ->
+            val on = key == current
+            Column(Modifier.weight(1f).clickable { onSelect(key) }, horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(Modifier.clip(RoundedCornerShape(16.dp)).background(if (on) Color(0xFFE5ECF4) else Color.Transparent).padding(horizontal = 16.dp, vertical = 3.dp)) {
+                    PigIcon(icon, if (on) PigNavy else PigMuted, Modifier.size(24.dp))
+                }
+                androidx.compose.material3.Text(label, fontSize = 12.sp, fontWeight = if (on) FontWeight.ExtraBold else FontWeight.SemiBold, color = if (on) PigNavy else PigMuted)
+            }
+        }
+    }
+}
+
+@Composable
+private fun VerifiedLine(approved: Boolean) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Box(Modifier.size(20.dp).border(BorderStroke(2.dp, Color(0xFF1D6B3B)), CircleShape), contentAlignment = Alignment.Center) {
+            androidx.compose.material3.Text(if (approved) "✓" else "◷", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF1D6B3B))
+        }
+        Text(if (approved) t("Farm registered and verified") else t("Waiting for approval"), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color(0xFF1D6B3B))
+    }
+}
+
+@Composable
+private fun TaskRow(title: String, tone: PigTone, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color.White).clickable(onClick = onClick).padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Dot(if (tone == PigTone.INFO) "◷" else "+", tone)
+        Text(title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = PigInk, modifier = Modifier.weight(1f))
+        Text("›", fontSize = 20.sp, color = PigMuted)
+    }
+}
+
+@Composable
+private fun TextLink(text: String, onClick: () -> Unit) {
+    Text(text, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = PigNavy, modifier = Modifier.clickable(onClick = onClick).padding(vertical = 4.dp))
+}
+
+@Composable
+private fun SyncRow(pending: Int, fromCache: Boolean, loading: Boolean, onSync: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color.White).clickable(enabled = !loading, onClick = onSync).padding(16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Box(Modifier.size(10.dp).background(if (pending > 0 || fromCache) Color(0xFFF59E0B) else Color(0xFF1D6B3B), CircleShape))
+        Text(
+            when {
+                pending > 0 -> "$pending " + t("records waiting to be sent")
+                fromCache -> t("Saved on this phone. It updates when the phone is online.")
+                else -> t("Everything is sent")
+            },
+            fontSize = 14.sp,
+            color = PigInk,
+            modifier = Modifier.weight(1f),
+        )
+        Text(if (loading) t("Syncing…") else t("Sync"), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = PigNavy)
+    }
+}
+
+/** Today's date in Kigali (UTC+2), YYYY-MM-DD, from the phone's clock. */
+private fun kigaliToday(): String {
+    val days = (rw.mworozi.mobile.platform.currentTimestampMillis() + 2 * 3_600_000L).floorDiv(86_400_000L)
+    val z = days + 719_468
+    val era = z.floorDiv(146_097L)
+    val doe = z - era * 146_097
+    val yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365
+    val doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
+    val mp = (5 * doy + 2) / 153
+    val d = (doy - (153 * mp + 2) / 5 + 1).toInt()
+    val m = (if (mp < 10) mp + 3 else mp - 9).toInt()
+    val y = (yoe + era * 400 + if (m <= 2) 1 else 0).toInt()
+    return "${y.toString().padStart(4, '0')}-${m.toString().padStart(2, '0')}-${d.toString().padStart(2, '0')}"
+}

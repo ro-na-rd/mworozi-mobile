@@ -162,15 +162,11 @@ private fun AppNavigation(container: AppContainer) {
             }
             FarmsScreen(
                 viewModel = viewModel,
-                // Poultry farms open their screens with batches and daily records; every other farm or business its
-                // dashboard (pig farms, beekeepers, honey collectors and processors, hatcheries, feed mills…).
+                // Every farm opens as the prototype's phone app for its kind (Broiler, Layer and Pig apps), or its
+                // business dashboard (beekeepers, honey collectors and processors, hatcheries, feed mills…).
                 onOpenFarm = { farm ->
-                    if (rw.mworozi.mobile.ui.farmerBoard(farm) == rw.mworozi.mobile.ui.FarmerBoard.POULTRY) {
-                        navController.navigate("farm/${farm.id}")
-                    } else {
-                        openedFarm = farm
-                        navController.navigate("board")
-                    }
+                    openedFarm = farm
+                    navController.navigate("board")
                 },
                 onSignOut = {
                     container.signOutAndForget()

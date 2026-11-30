@@ -5,7 +5,7 @@ package rw.mworozi.mobile.i18n
 
 internal object RwTable {
     private val map: Map<String, String> by lazy {
-        HashMap<String, String>(768).apply {
+        HashMap<String, String>(806).apply {
             part0(this)
             part1(this)
         }
@@ -65,6 +65,7 @@ internal object RwTable {
         m["Broiler finisher"] = "Ibiryo byo kurangiza inkoko z'inyama (finisher)"
         m["Broiler grower"] = "Ibiryo by'inkoko z'inyama zikura (grower)"
         m["Broiler starter"] = "Ibiryo by'imishwi y'inyama (starter)"
+        m["Broken"] = "Yamenetse"
         m["Business name"] = "Izina ry'ikigo"
         m["Buyer"] = "Umuguzi"
         m["Cancel"] = "Reka"
@@ -77,6 +78,7 @@ internal object RwTable {
         m["Check your answers. Nothing is sent until you press Submit for approval."] = "Suzuma ibisubizo byawe. Nta cyoherezwa utarakanda “Ohereza ngo byemezwe”."
         m["Chick mash"] = "Ibiryo by'imishwi"
         m["Chicks placed"] = "Imishwi yashyizwemo"
+        m["Chicks weighed"] = "Imishwi yapimwe"
         m["Choose"] = "Hitamo"
         m["Choose a category."] = "Hitamo icyiciro."
         m["Choose a new password"] = "Hitamo ijambo ry'ibanga rishya"
@@ -91,6 +93,7 @@ internal object RwTable {
         m["Code"] = "Kode"
         m["Code from the email"] = "Kode yo kuri imeri"
         m["Cold / chilling"] = "Ubukonje"
+        m["Collected"] = "Byasaruwe"
         m["Colony health alerts"] = "Impuruza z'ubuzima bw'inzuki"
         m["Company name"] = "Izina rya sosiyete"
         m["Confirm the declaration to submit."] = "Emeza ibyo uhamya kugira ngo wohereze."
@@ -118,7 +121,11 @@ internal object RwTable {
         m["Duck"] = "Imbata"
         m["Due"] = "Bigeze"
         m["Education"] = "Amashuri"
+        m["Egg production"] = "Umusaruro w'amagi"
+        m["Egg sales"] = "Igurisha ry'amagi"
+        m["Eggs collected"] = "Amagi yakusanyijwe"
         m["Email"] = "Imeri"
+        m["Empty · ready"] = "Kirimo ubusa · cyiteguye"
         m["English"] = "Icyongereza"
         m["Enter a 10-digit Rwandan mobile number starting 072, 073, 078 or 079."] = "Andika nimero ya telefoni yo mu Rwanda y'imibare 10, itangirwa na 072, 073, 078 cyangwa 079."
         m["Enter a whole number, for example 120."] = "Andika umubare wose, urugero: 120."
@@ -140,11 +147,13 @@ internal object RwTable {
         m["Feed"] = "Ibiryo"
         m["Feed mill name"] = "Izina ry'uruganda rw'ibiryo by'amatungo"
         m["Feed type"] = "Ubwoko bw'ibiryo"
+        m["Feed used"] = "Ibiryo byakoreshejwe"
         m["Feed used (kg)"] = "Ibiryo byakoreshejwe (kg)"
         m["Female"] = "Gore"
         m["Fields are required unless marked optional."] = "Ahantu hose hagomba kuzuzwa, keretse ahanditse ko atari ngombwa."
         m["Finisher"] = "Iyegereje kugurishwa"
         m["Finishers"] = "Izegereje kugurishwa"
+        m["Flocks"] = "Imikumbi"
         m["Forgot?"] = "Waryibagiwe?"
         m["From"] = "Kuva"
         m["From the land title, if registered."] = "Yo ku cyangombwa cy'ubutaka, niba bwanditse."
@@ -155,8 +164,10 @@ internal object RwTable {
         m["Given"] = "Byatanzwe"
         m["Given by"] = "Byatanzwe na"
         m["Given name(s)"] = "Izina (amazina) bwite"
+        m["Grower"] = "Ikura"
         m["Grower mash"] = "Ibiryo by'inkoko zikura"
         m["Growers"] = "Izikura"
+        m["Growing"] = "Gukura"
         m["Harvests only"] = "Umusaruro gusa"
         m["Hatchery dashboard"] = "Incamake y'ituragiro"
         m["Hatchery name"] = "Izina ry'ituragiro"
@@ -192,7 +203,9 @@ internal object RwTable {
         m["Last step"] = "Intambwe ya nyuma"
         m["Latitude"] = "Ubujyakuzimu (latitude)"
         m["Layer"] = "Inkoko z'amagi"
+        m["Layer feed"] = "Ibiryo by'inkoko z'amagi"
         m["Layer mash"] = "Ibiryo by'inkoko z'amagi"
+        m["Laying"] = "Gutera amagi"
         m["Loading the categories…"] = "Turimo gusoma ibyiciro…"
         m["Loading…"] = "Birimo gutegurwa…"
         m["Location"] = "Aho biherereye"
@@ -230,6 +243,7 @@ internal object RwTable {
         m["No records yet"] = "Nta makuru arahari"
         m["No results."] = "Nta bisubizo."
         m["Not calculated"] = "Ntibyabazwe"
+        m["Not known"] = "Ntibizwi"
         m["Not pregnant"] = "Ntihaka"
         m["Not yet activated"] = "Ntiratangizwa"
         m["Note"] = "Icyitonderwa"
@@ -250,6 +264,9 @@ internal object RwTable {
         m["Password"] = "Ijambo ry'ibanga"
         m["Password changed"] = "Ijambo ry'ibanga ryahinduwe"
         m["Pen"] = "Ikiraro"
+    }
+
+    private fun part1(m: HashMap<String, String>) {
         m["Pending"] = "Bitegereje"
         m["Pending invitations"] = "Ubutumire butegereje"
         m["People"] = "Abantu"
@@ -264,12 +281,10 @@ internal object RwTable {
         m["Piglets"] = "Ibibwana"
         m["Piglets born alive"] = "Ibibwana byavutse ari bizima"
         m["Pigs and capacity"] = "Ingurube n'ubushobozi"
-    }
-
-    private fun part1(m: HashMap<String, String>) {
         m["Pigs bought in"] = "Ingurube zaguzwe"
         m["Pigs by ear tag"] = "Ingurube hakurikijwe agapapuro k'ugutwi"
         m["Pigs per pig house"] = "Ingurube kuri buri kiraro"
+        m["Placed"] = "Zashyizwemo"
         m["Planned"] = "Biteganyijwe"
         m["Platform"] = "Urubuga"
         m["Poultry"] = "Ubworozi bw'inkoko"
@@ -334,6 +349,7 @@ internal object RwTable {
         m["Site"] = "Aho ukorera"
         m["Sites they record for (none ticked: all of them)"] = "Ibibanza bandikira (ntawe wahisemo: byose)"
         m["Slaughterhouse name"] = "Izina ry'ibagiro"
+        m["Sold"] = "Byagurishijwe"
         m["Sold pigs"] = "Ingurube zagurishijwe"
         m["Sow"] = "Inyagazi"
         m["Stable"] = "Bihamye"
@@ -344,6 +360,8 @@ internal object RwTable {
         m["Suspended"] = "Yahagaritswe"
         m["System administrator"] = "Umuyobozi wa sisitemu"
         m["System administrators"] = "Abayobozi ba sisitemu"
+        m["Temperature"] = "Ubushyuhe"
+        m["Temperature (°C)"] = "Ubushyuhe (°C)"
         m["The passwords do not match."] = "Amagambo y'ibanga ntahuye."
         m["The server is not available. Try again later."] = "Seriveri ntiboneka. Ongera ugerageze nyuma."
         m["This month"] = "Uku kwezi"
@@ -374,6 +392,7 @@ internal object RwTable {
         m["Waiting"] = "Bitegereje"
         m["Waiting for approval"] = "Bitegereje kwemezwa"
         m["Waiting for review"] = "Bitegereje gusuzumwa"
+        m["Water"] = "Amazi"
         m["Weak chicks"] = "Imishwi ifite intege nke"
         m["Welcome back"] = "Murakaza neza nanone"
         m["What did you see?"] = "Wabonye iki?"

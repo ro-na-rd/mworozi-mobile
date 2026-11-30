@@ -92,6 +92,11 @@ fun FarmerDashboardScreen(
         PigAppScreen(api, store, json, farm, firstName, onBack, onSessionEnded)
         return
     }
+    // Broiler and layer farmers get the prototype's Broiler app (B1–B7) and Layer app (L1–L8).
+    if (board == FarmerBoard.POULTRY) {
+        PoultryAppScreen(api, store, json, farm, firstName, onBack, onSessionEnded)
+        return
+    }
     var refresh by remember { mutableStateOf(0) }
     var loading by remember(farm.id) { mutableStateOf(true) }
     var fromCache by remember(farm.id) { mutableStateOf(false) }
