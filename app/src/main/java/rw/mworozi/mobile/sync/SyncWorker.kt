@@ -46,8 +46,11 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
     companion object {
         const val KEY_ONCE = "once"
 
-        /** One send at a time, so the immediate try and the waiting run never send the same item twice. */
-        private val SEND_LOCK = Mutex()
+        /**
+         * One send at a time, so the immediate try, the waiting run and the send on pressing Submit never send the
+         * same item twice.
+         */
+        val SEND_LOCK = Mutex()
     }
 }
 

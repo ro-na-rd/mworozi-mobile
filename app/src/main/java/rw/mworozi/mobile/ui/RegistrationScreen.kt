@@ -47,6 +47,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -111,9 +112,14 @@ fun RegistrationScreen(viewModel: RegistrationViewModel, onFinished: () -> Unit)
                     PrimaryButton(
                         onClick = { if (state.step == Step.REVIEW) viewModel.submit() else viewModel.next() },
                         modifier = Modifier,
+                        enabled = !state.sending,
                     ) {
                         Text(
-                            if (state.step == Step.REVIEW) t("Submit for approval") else t("Save and continue"),
+                            when {
+                                state.step != Step.REVIEW -> t("Save and continue")
+                                state.sending -> t("Sending…")
+                                else -> t("Submit for approval")
+                            },
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Medium,
                         )
@@ -126,11 +132,14 @@ fun RegistrationScreen(viewModel: RegistrationViewModel, onFinished: () -> Unit)
             SubmittedPanel(state, viewModel, onFinished, Modifier.padding(padding))
             return@Scaffold
         }
+        val scroll = rememberScrollState()
+        // The problems are at the top of the page: brought into view when they appear (e.g. after Submit).
+        LaunchedEffect(state.problems) { if (state.problems.isNotEmpty()) scroll.animateScrollTo(0) }
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(padding)
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(scroll)
                 .padding(horizontal = 16.dp, vertical = 20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -242,11 +251,22 @@ private fun SubmittedPanel(state: RegistrationUiState, vm: RegistrationViewModel
             }
             Text(
                 tf("Thank you, %1\$s.", name.ifBlank { t("farmer") }) + " " +
-                    tf("Your registration has been sent to %1\$s for approval.", approverName) + " " +
-                    t("It is saved on this phone and sent as soon as there is a connection."),
+                    if (state.submittedSent) {
+                        tf("Your registration has been sent to %1\$s for approval.", approverName) + " " +
+                            t("You can sign in once it is approved.")
+                    } else {
+                        tf("Your registration will be sent to %1\$s for approval.", approverName) + " " +
+                            t("It is saved on this phone and sent as soon as there is a connection.")
+                    },
                 fontSize = 13.sp,
                 color = Muted,
             )
+            state.submittedReference?.let { reference ->
+                FormCard {
+                    Text(t("Registration number"), fontSize = 12.sp, color = Muted)
+                    Text(reference, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                }
+            }
             FormCard {
                 val unit = siteUnit(state)
                 val count = state.sites.size
@@ -256,7 +276,8 @@ private fun SubmittedPanel(state: RegistrationUiState, vm: RegistrationViewModel
                     fontSize = 13.sp,
                 )
                 StatusChip(
-                    "${t("Awaiting approval")} · ${if (isMember) t("association") else "RAB"}",
+                    if (state.submittedSent) "${t("Awaiting approval")} · ${if (isMember) t("association") else "RAB"}"
+                    else t("Waiting for a connection"),
                     ChipTone.WAIT,
                 )
             }

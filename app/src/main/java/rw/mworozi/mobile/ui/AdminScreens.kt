@@ -437,6 +437,7 @@ fun AdminMemberScreen(viewModel: AdminMemberViewModel, onBack: () -> Unit, onRec
         items(detail.siteDetails, key = { it.id }) { site ->
             SiteCard(
                 site = site,
+                registrationStatus = detail.status,
                 decisions = state.decisions.filter { it.siteId == site.id },
                 onApprove = { viewModel.approveSite(site.id, site.name) },
                 onReject = { rejecting = RejectTarget(site.id, site.name) },
@@ -552,17 +553,22 @@ private fun InfoLine(label: String, value: String?) {
 @Composable
 private fun SiteCard(
     site: MemberSiteDto,
+    registrationStatus: String?,
     decisions: List<PendingDecision>,
     onApprove: () -> Unit,
     onReject: () -> Unit,
     onDismiss: (String) -> Unit,
 ) {
     val open = decisions.firstOrNull { it.status in OpenDecisionStatuses }
-    val (statusText, tone) = when (site.status) {
+    val (statusText, tone) = when {
+        // The farms registered with it are approved together with the registration: until then they wait with it.
+        registrationStatus == "SUBMITTED" && site.status == "APPROVED" -> t("To review") to ChipTone.WAIT
+        else -> when (site.status) {
         "PENDING" -> t("To review") to ChipTone.WAIT
         "APPROVED" -> t("Approved") to ChipTone.OK
         "REJECTED" -> t("Rejected") to ChipTone.BAD
         else -> site.status to ChipTone.NEUTRAL
+        }
     }
     SectionCard {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {

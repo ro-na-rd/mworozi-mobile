@@ -676,3 +676,75 @@ private fun text(answers: Map<String, JsonElement>, key: String): String? =
 
 private fun list(answers: Map<String, JsonElement>, key: String): List<String> =
     (answers[key] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content }.orEmpty()
+
+/** A list to choose one from (the dropdowns of the registration), with search when it is long. */
+@Composable
+internal fun RegChoiceDialog(
+    title: String,
+    options: List<Pair<String, String>>,
+    selected: String?,
+    onPick: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var query by remember(title) { mutableStateOf("") }
+    val shown = if (query.isBlank()) options else options.filter { it.second.contains(query.trim(), ignoreCase = true) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color.White,
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = RegBlue) } },
+        title = { Text(title, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = RegInk) },
+        text = {
+            Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                if (options.size > 8) RegField("Search", query, { query = it }, placeholder = "Type to search")
+                shown.forEach { (code, label) ->
+                    val on = code == selected
+                    Text(
+                        (if (on) "✓  " else "") + label,
+                        fontSize = 15.sp,
+                        fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
+                        color = if (on) RegBlue else RegInk,
+                        modifier = Modifier.fillMaxWidth().clip(RegFieldShape).clickable { onPick(code) }.padding(horizontal = 8.dp, vertical = 12.dp),
+                    )
+                }
+                if (options.isNotEmpty() && shown.isEmpty()) Text("No results.", fontSize = 13.sp, color = RegMuted)
+            }
+        },
+    )
+}
+
+private val MONTH_NAMES = listOf("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December")
+
+/**
+ * The date of birth as three dropdowns, day, month and year (from 16 years ago back), instead of typing a date.
+ * [value] and the answer are YYYY-MM-DD; the answer is given once all three are chosen.
+ */
+@Composable
+internal fun RegDateOfBirth(value: String, onChange: (String) -> Unit) {
+    val parts = value.split('-')
+    var year by remember { mutableStateOf(parts.getOrNull(0)?.toIntOrNull()) }
+    var month by remember { mutableStateOf(parts.getOrNull(1)?.toIntOrNull()) }
+    var day by remember { mutableStateOf(parts.getOrNull(2)?.toIntOrNull()) }
+    var open by remember { mutableStateOf<String?>(null) }
+    val thisYear = rw.mworozi.mobile.domain.RegistrationValidation.ageYears("2000-01-01", rw.mworozi.mobile.platform.currentTimestampMillis())?.plus(2000) ?: 2026
+    fun emit() {
+        val y = year
+        val m = month
+        val d = day
+        if (y != null && m != null && d != null) {
+            onChange("${y.toString().padStart(4, '0')}-${m.toString().padStart(2, '0')}-${d.toString().padStart(2, '0')}")
+        }
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("Date of birth", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = RegInk)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(Modifier.weight(0.8f)) { RegSelectField("Day", day?.toString().orEmpty(), "Day", true) { open = "day" } }
+            Box(Modifier.weight(1.3f)) { RegSelectField("Month", month?.let { MONTH_NAMES[it - 1] }.orEmpty(), "Month", true) { open = "month" } }
+            Box(Modifier.weight(1f)) { RegSelectField("Year", year?.toString().orEmpty(), "Year", true) { open = "year" } }
+        }
+    }
+    when (open) {
+        "day" -> RegChoiceDialog("Day", (1..31).map { "$it" to "$it" }, day?.toString(), { day = it.toInt(); open = null; emit() }) { open = null }
+        "month" -> RegChoiceDialog("Month", MONTH_NAMES.mapIndexed { i, n -> "${i + 1}" to n }, month?.toString(), { month = it.toInt(); open = null; emit() }) { open = null }
+        "year" -> RegChoiceDialog("Year", (thisYear - 16 downTo thisYear - 100).map { "$it" to "$it" }, year?.toString(), { year = it.toInt(); open = null; emit() }) { open = null }
+    }
+}

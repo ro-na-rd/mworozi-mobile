@@ -1,6 +1,11 @@
 package rw.mworozi.mobile
 
 import android.os.Bundle
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.activity.ComponentActivity
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.activity.compose.setContent
@@ -160,6 +165,17 @@ private fun AppNavigation(container: AppContainer) {
             LaunchedEffect(state.needsSignIn) {
                 if (state.needsSignIn) goToSignIn(navController)
             }
+            // As the design: a farmer with one approved farm lands on its dashboard (the Pig app for pig farmers).
+            // Only once, so Back from the dashboard comes to My farms (to sign out, or refresh).
+            var autoOpened by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+            LaunchedEffect(state.farms) {
+                val only = state.farms.singleOrNull()
+                if (!autoOpened && only != null && only.approved) {
+                    autoOpened = true
+                    openedFarm = only
+                    navController.navigate("board")
+                }
+            }
             FarmsScreen(
                 viewModel = viewModel,
                 // Every farm opens as the prototype's phone app for its kind (Broiler, Layer and Pig apps), or its
@@ -237,15 +253,24 @@ private fun AppNavigation(container: AppContainer) {
             if (farm == null) {
                 LaunchedEffect(Unit) { navController.popBackStack() }
             } else {
-                rw.mworozi.mobile.ui.FarmerDashboardScreen(
-                    api = container.sharedApi,
-                    store = container.sharedStore,
-                    json = container.json,
-                    farm = farm,
-                    firstName = "",
-                    onBack = { navController.popBackStack() },
-                    onSessionEnded = { goToSignIn(navController) },
-                )
+                // Inside the phone's safe area, as on iOS: the header below the status bar, the tabs above the
+                // gesture bar. The greeting carries the farmer's name, as the design ("Hello, Claudine").
+                androidx.compose.foundation.layout.Box(
+                    androidx.compose.ui.Modifier
+                        .fillMaxSize()
+                        .background(androidx.compose.ui.graphics.Color.White)
+                        .windowInsetsPadding(WindowInsets.safeDrawing),
+                ) {
+                    rw.mworozi.mobile.ui.FarmerDashboardScreen(
+                        api = container.sharedApi,
+                        store = container.sharedStore,
+                        json = container.json,
+                        farm = farm,
+                        firstName = container.auth.firstName,
+                        onBack = { navController.popBackStack() },
+                        onSessionEnded = { goToSignIn(navController) },
+                    )
+                }
             }
         }
         composable("farm/{farmId}") { entry ->
@@ -265,14 +290,15 @@ private fun AppNavigation(container: AppContainer) {
 
 /**
  * Where the app opens, from saved state only: the welcome walkthrough once, then sign-in when nobody is signed in.
- * A signed-in person goes to their dashboard: administrators to the admin screens, everyone else to home.
+ * A signed-in person goes to their dashboard: administrators to the admin screens, farmers to their farms (and on to their farm's dashboard).
  */
 // After the splash page: the sign-in page, or the person's own screens when this phone is already signed in.
 private fun launchDestination(container: AppContainer): String = when {
     !container.auth.isSignedIn -> "signin"
     container.auth.mustChangePassword -> "change-password"
     container.auth.isAdmin -> "admin"
-    else -> "home"
+    // A farmer goes to their farms, and from there straight to their farm's dashboard (as the design).
+    else -> "farms"
 }
 
 private fun goToSignIn(navController: NavController) {

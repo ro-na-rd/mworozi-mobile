@@ -181,5 +181,12 @@
   "Cannot be more than the %1$d modern beehives.": "Ntibishobora kurenza inzuki za kijyambere %1$d.",
   "Need help?": "Ukeneye ubufasha?",
   "Help desk": "Ubufasha",
-  "Email": "Imeri"
+  "Email": "Imeri",
+  "Sending…": "Biroherezwa…",
+  "The registration was not accepted:": "Iyandikwa ntiryemewe:",
+  "You can sign in once it is approved.": "Uzashobora kwinjira rimaze kwemezwa.",
+  "Your registration has been sent to %1$s for approval.": "Iyandikwa ryawe ryoherejwe kuri %1$s ngo ryemezwe.",
+  "Your registration will be sent to %1$s for approval.": "Iyandikwa ryawe rizoherezwa kuri %1$s ngo ryemezwe.",
+  "Waiting for a connection": "Bitegereje internet",
+  "Someone is already registered with this phone number. Sign in to add another role.": "Hari undi wiyandikishije kuri iyi nimero ya telefone. Injira kugira ngo wongereho indi nshingano."
 }

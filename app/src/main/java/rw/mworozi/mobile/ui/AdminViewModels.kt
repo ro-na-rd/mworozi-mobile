@@ -211,8 +211,19 @@ class AdminMemberViewModel(private val container: AppContainer, private val refe
 
     init {
         viewModelScope.launch {
+            var sentBefore: Set<String>? = null
             container.admin.observeDecisions().collect { list ->
-                _state.update { it.copy(decisions = list.filter { d -> d.reference == reference }) }
+                val mine = list.filter { d -> d.reference == reference }
+                _state.update { it.copy(decisions = mine) }
+                // A decision just reached the server: the registration is reloaded, so the page shows it approved
+                // (or rejected) instead of "To review" with the buttons again.
+                val sent = mine.filter { it.status == SyncStatus.SENT }.map { it.id }.toSet()
+                val newlySent = sentBefore?.let { sent - it }.orEmpty()
+                sentBefore = sent
+                if (newlySent.isNotEmpty()) {
+                    _state.update { it.copy(message = null) }
+                    load()
+                }
             }
         }
         load()

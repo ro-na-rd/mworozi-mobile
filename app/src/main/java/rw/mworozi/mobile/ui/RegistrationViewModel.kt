@@ -22,6 +22,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import java.io.IOException
 import retrofit2.HttpException
 import rw.mworozi.mobile.data.RestoredDraft
+import rw.mworozi.mobile.data.SubmitResult
 import rw.mworozi.mobile.di.AppContainer
 import rw.mworozi.mobile.domain.RegistrationRules
 import rw.mworozi.mobile.net.AdminAreaDto
@@ -353,13 +354,27 @@ class RegistrationViewModel(private val container: AppContainer) : ViewModel() {
         val category = state.category ?: return
         val role = state.role ?: return
 
+        if (state.sending) return
+        _state.update { it.copy(sending = true, problems = emptyList()) }
         viewModelScope.launch {
-            container.registrations.enqueue(
+            val result = container.registrations.submit(
                 queued = buildQueued(state, category, role),
                 displayName = "${state.person.firstName.trim()} ${state.person.lastName.trim()}".trim()
                     .ifBlank { t("Another registration") },
             )
-            _state.update { it.copy(submitted = true, problems = emptyList()) }
+            _state.update {
+                when (result) {
+                    is SubmitResult.Sent -> it.copy(
+                        sending = false, submitted = true, submittedSent = true, submittedReference = result.reference,
+                    )
+                    SubmitResult.Saved -> it.copy(sending = false, submitted = true, submittedSent = false, submittedReference = null)
+                    // Not sent: the reasons are shown on the review page, to correct and submit again.
+                    is SubmitResult.Refused -> it.copy(
+                        sending = false,
+                        problems = listOf(t("The registration was not accepted:")) + result.reasons.map { reason -> t(reason) },
+                    )
+                }
+            }
         }
     }
 

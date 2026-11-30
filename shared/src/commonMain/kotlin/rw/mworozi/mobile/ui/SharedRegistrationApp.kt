@@ -129,6 +129,8 @@ private fun placeNameLabel(f: RegistrationForm): String = when {
 }
 
 /** The village levels, from the top down. Each one is chosen from the list of the level above. */
+private const val NOT_LISTED = "__not_listed"
+
 private val LEVELS = listOf("PROVINCE", "DISTRICT", "SECTOR", "CELL", "VILLAGE")
 private val LEVEL_NAMES = mapOf(
     "PROVINCE" to "Province",
@@ -220,6 +222,8 @@ private class RegistrationForm {
     var isMember by mutableStateOf<Boolean?>(null)
     var association by mutableStateOf("")
     var otherAssociation by mutableStateOf("")
+    /** "My association is not listed": its name is asked instead (as the web). */
+    var associationNotListed by mutableStateOf(false)
     var memberId by mutableStateOf("")
     var rdbRegistered by mutableStateOf<Boolean?>(null)
     var tin by mutableStateOf("")
@@ -419,8 +423,8 @@ fun SharedRegistrationApp(
                     ),
                     membership = MembershipDto(
                         isAssociationMember = member,
-                        association = if (member) f.association.ifBlank { null } else null,
-                        otherAssociationName = if (member) f.otherAssociation.trim().ifBlank { null } else null,
+                        association = if (member && !f.associationNotListed) f.association.ifBlank { null } else null,
+                        otherAssociationName = if (member && f.associationNotListed) f.otherAssociation.trim().ifBlank { null } else null,
                         associationMemberId = if (member) f.memberId.trim().ifBlank { null } else null,
                         rdbRegistered = rdb,
                         tin = if (rdb) f.tin.filter { it.isDigit() }.ifBlank { null } else null,
@@ -472,6 +476,17 @@ fun SharedRegistrationApp(
                 }
                 refreshOutbox()
                 val item = queued.firstOrNull { it.id == registrationId }
+                // Refused by the server (the phone, email or national ID is already registered, or a detail is
+                // wrong): it did not reach the association, so the reasons are shown here to correct and submit again,
+                // instead of "submitted". Nothing is kept for it.
+                if (item?.status == RegistrationQueueStatus.FAILED || item?.status == RegistrationQueueStatus.NEEDS_CHECK) {
+                    registrations.remove(registrationId)
+                    refreshOutbox()
+                    problems = listOf("The registration was not accepted:") +
+                        (item.lastError?.lines()?.filter { it.isNotBlank() }.orEmpty()
+                            .ifEmpty { listOf("Check the details and try again.") })
+                    return@launch
+                }
                 val approver = if (member && f.association.isNotBlank()) {
                     f.associations.firstOrNull { it.code == f.association }?.name ?: "your association"
                 } else {
@@ -485,7 +500,8 @@ fun SharedRegistrationApp(
                     approver = approver,
                     sent = item?.status == RegistrationQueueStatus.SENT,
                     reference = item?.reference?.takeIf { it.isNotBlank() },
-                    isMember = member,
+                    // An association that is not listed has no one to approve: RAB does.
+                    isMember = member && f.association.isNotBlank(),
                     email = f.email.trim(),
                     unitOne = siteUnit(f).one,
                     unitMany = siteUnit(f).many,
@@ -820,23 +836,41 @@ private fun AboutStep(form: RegistrationForm, educationOptions: List<OptionDto>,
         RegCardHeading("Association member?", "Of an association.")
         RegYesNo("Are you a member of an association?", form.isMember, onMember)
         if (form.isMember == true) {
-            if (form.loadingAssociations && form.associations.isEmpty()) {
-                Text("Loading…", fontSize = 12.sp, color = RegMuted)
+            var choosing by remember { mutableStateOf(false) }
+            val chosen = when {
+                form.associationNotListed -> "My association is not listed"
+                else -> form.associations.firstOrNull { it.code == form.association }?.name.orEmpty()
             }
-            if (form.associations.isNotEmpty()) {
-                Column {
-                    RegCardHeading("Your association", "It approves your registration.")
-                    form.associations.forEach { item ->
-                        RegRadioRow(form.association == item.code, item.name) { form.association = item.code }
-                    }
-                }
-            }
-            RegField(
-                "Association name (optional, if not listed)",
-                form.otherAssociation,
-                { form.otherAssociation = it },
-                placeholder = "e.g. Abahuzamugambi ba Gicumbi",
+            RegSelectField(
+                label = "Your association",
+                value = chosen,
+                placeholder = if (form.loadingAssociations && form.associations.isEmpty()) "Loading…" else "Choose",
+                enabled = true,
+                onClick = { choosing = true },
             )
+            Text("It approves your registration.", fontSize = 12.sp, color = RegMuted)
+            if (choosing) {
+                RegChoiceDialog(
+                    title = "Your association",
+                    options = form.associations.map { it.code to it.name } + (NOT_LISTED to "My association is not listed"),
+                    selected = if (form.associationNotListed) NOT_LISTED else form.association,
+                    onPick = { code ->
+                        form.associationNotListed = code == NOT_LISTED
+                        form.association = if (code == NOT_LISTED) "" else code
+                        if (code != NOT_LISTED) form.otherAssociation = ""
+                        choosing = false
+                    },
+                    onDismiss = { choosing = false },
+                )
+            }
+            if (form.associationNotListed) {
+                RegField(
+                    "Association name",
+                    form.otherAssociation,
+                    { form.otherAssociation = it },
+                    placeholder = "e.g. Abahuzamugambi ba Gicumbi",
+                )
+            }
             RegField(
                 "Member ID (optional)",
                 form.memberId,
@@ -881,13 +915,8 @@ private fun AboutStep(form: RegistrationForm, educationOptions: List<OptionDto>,
         RegField("Given name(s)", form.firstName, { form.firstName = it }, placeholder = "e.g. Eric")
         if (form.isFarmer) {
             RegYesNoChoice("Gender", listOf("FEMALE" to "Female", "MALE" to "Male"), form.gender) { form.gender = it }
-            RegField(
-                "Date of birth",
-                form.dateOfBirth,
-                { form.dateOfBirth = it },
-                placeholder = "YYYY-MM-DD",
-                supporting = "As on your national ID. You must be at least 16 years old.",
-            )
+            RegDateOfBirth(form.dateOfBirth) { form.dateOfBirth = it }
+            Text("As on your national ID. You must be at least 16 years old.", fontSize = 12.sp, color = RegMuted)
             RegistrationValidation.ageYears(form.dateOfBirth, currentTimestampMillis())?.let { age ->
                 Text("Age: $age years", fontSize = 13.sp, color = RegMuted)
             }
@@ -959,6 +988,13 @@ private fun SitesStep(form: RegistrationForm, api: MworoziHttpApi, store: KeyVal
         form.sites = form.sites.mapIndexed { i, site -> if (i == index) change(site) else site }
     }
 
+    // The provinces are loaded as soon as this step opens, so the first list opens at once.
+    LaunchedEffect(Unit) {
+        runCatching {
+            cached(key = "reference.provinces", serializer = ListSerializer(AdminAreaDto.serializer()), store = store, json = json) { api.provinces() }
+        }
+    }
+
     fun open(siteIndex: Int, level: String) {
         val site = form.sites.getOrNull(siteIndex) ?: return
         val levelIndex = LEVELS.indexOf(level)
@@ -966,9 +1002,12 @@ private fun SitesStep(form: RegistrationForm, api: MworoziHttpApi, store: KeyVal
         if (levelIndex > 0 && parent == null) return
         val request = siteIndex to level
         openSelect = request
-        options = emptyList()
-        loading = true
         error = null
+        // The copy on the phone opens at once; the server's answer replaces it when it comes.
+        val key = if (parent == null) "reference.provinces" else "reference.children.${parent.id}"
+        val saved = store.getString(key)?.let { runCatching { json.decodeFromString(ListSerializer(AdminAreaDto.serializer()), it) }.getOrNull() }
+        options = saved.orEmpty()
+        loading = saved == null
         scope.launch {
             try {
                 val result = if (parent == null) {
@@ -988,12 +1027,12 @@ private fun SitesStep(form: RegistrationForm, api: MworoziHttpApi, store: KeyVal
                 }
                 if (openSelect == request) {
                     options = result.value
-                    error = result.warning
+                    error = if (saved != null) null else result.warning
                 }
             } catch (e: ResponseException) {
-                if (openSelect == request) error = "Could not load the areas. Try again."
+                if (openSelect == request && saved == null) error = "Could not load the areas. Try again."
             } catch (e: IOException) {
-                if (openSelect == request) error = "No connection. Connect once to load the areas for offline use."
+                if (openSelect == request && saved == null) error = "No connection. Connect once to load the areas for offline use."
             } finally {
                 if (openSelect == request) loading = false
             }
@@ -1037,6 +1076,19 @@ private fun SitesStep(form: RegistrationForm, api: MworoziHttpApi, store: KeyVal
                     s.copy(areas = s.areas.filterKeys { LEVELS.indexOf(it) < levelIndex } + (level to area))
                 }
                 openSelect = null
+                // The next level's list is loaded now, so it opens at once.
+                if (level != LEVELS.last()) {
+                    scope.launch {
+                        runCatching {
+                            cached(
+                                key = "reference.children.${area.id}",
+                                serializer = ListSerializer(AdminAreaDto.serializer()),
+                                store = store,
+                                json = json,
+                            ) { api.children(area.id) }
+                        }
+                    }
+                }
             },
             onDismiss = { openSelect = null },
         )
@@ -1410,8 +1462,12 @@ private fun SubmittedPanel(summary: SubmittedSummary, modifier: Modifier, onSign
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("Registration submitted", fontSize = 24.sp, lineHeight = 30.sp, fontWeight = FontWeight.Bold, color = RegInk)
             Text(
-                "Thank you, ${summary.name.ifBlank { "farmer" }}. Your registration has been sent to ${summary.approver} for approval. " +
-                    if (summary.sent) "A copy is kept on this phone." else "It is saved on this phone and sent as soon as there is a connection.",
+                "Thank you, ${summary.name.ifBlank { "farmer" }}. " +
+                    if (summary.sent) {
+                        "Your registration has been sent to ${summary.approver} for approval. You can sign in once it is approved."
+                    } else {
+                        "Your registration will be sent to ${summary.approver} for approval. It is saved on this phone and sent as soon as there is a connection."
+                    },
                 fontSize = 14.sp,
                 lineHeight = 20.sp,
                 color = RegMuted,
@@ -1491,8 +1547,11 @@ private fun validate(step: RegistrationStep, f: RegistrationForm): List<String> 
             if (f.hasDisability == null) add("Say whether you live with a disability.")
         }
         if (f.isMember == null) add("Say whether you are a member of an association.")
-        if (f.isMember == true && f.association.isBlank() && f.otherAssociation.isBlank()) {
-            add("Choose your association or enter its name.")
+        if (f.isMember == true && !f.associationNotListed && f.association.isBlank()) {
+            add("Choose your association, or “My association is not listed”.")
+        }
+        if (f.isMember == true && f.associationNotListed && f.otherAssociation.isBlank()) {
+            add("Enter the name of your association.")
         }
         if (f.rdbRegistered == null) add("Say whether you are registered with RDB.")
         if (f.rdbRegistered == true && f.tin.filter { it.isDigit() }.length != 9) add("A TIN has 9 digits.")

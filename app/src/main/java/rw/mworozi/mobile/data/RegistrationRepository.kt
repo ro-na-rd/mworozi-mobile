@@ -1,7 +1,11 @@
 package rw.mworozi.mobile.data
 
 import android.content.Context
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import rw.mworozi.mobile.sync.SyncWorker
 import kotlinx.serialization.json.Json
 import retrofit2.HttpException
 import rw.mworozi.mobile.db.PendingRegistration
@@ -21,6 +25,18 @@ import java.util.UUID
 
 /** Result of one send attempt, used by the sync worker to decide whether to retry later. */
 enum class SendOutcome { DONE, RETRY }
+
+/** What happened to a registration sent while the person waits on the review page. */
+sealed interface SubmitResult {
+    /** The server has it: it is with the association (or RAB) for approval. */
+    data class Sent(val reference: String?) : SubmitResult
+
+    /** No connection, or the server is down: it is kept on this phone and sent as soon as possible. */
+    data object Saved : SubmitResult
+
+    /** The server refused it, saying why (e.g. the phone number is already registered). Nothing is kept. */
+    data class Refused(val reasons: List<String>) : SubmitResult
+}
 
 /** A site's GPS point is not inside any known village. Sending again will not help until the location is fixed. */
 class VillageNotFound(message: String) : Exception(message)
@@ -57,6 +73,61 @@ class RegistrationRepository(
             ),
         )
         SyncScheduler.enqueue(context)
+    }
+
+    /**
+     * Saves the registration and sends it at once, so the person learns on the review page whether the server took
+     * it. A refusal (the phone, email or national ID is already registered, or a detail is wrong) is answered there
+     * with the server's reasons and nothing is kept, so they correct it and submit again; before, the app said
+     * "submitted" and the refusal only showed later on the home list, while the association never received it.
+     * Without a connection it stays saved and is sent later, as before.
+     */
+    suspend fun submit(queued: QueuedRegistration, displayName: String): SubmitResult {
+        val now = System.currentTimeMillis()
+        val id = UUID.randomUUID().toString()
+        dao.insert(
+            PendingRegistration(
+                id = id,
+                displayName = displayName,
+                category = queued.category,
+                role = queued.role,
+                payload = json.encodeToString(QueuedRegistration.serializer(), queued),
+                status = SyncStatus.PENDING,
+                attempts = 0,
+                lastError = null,
+                reference = null,
+                createdAt = now,
+                updatedAt = now,
+            ),
+        )
+        // Under the worker's lock, and to the end even if the person leaves the page meanwhile.
+        val after = withContext(NonCancellable) {
+            SyncWorker.SEND_LOCK.withLock {
+                dao.byId(id)?.takeIf { it.status == SyncStatus.PENDING }?.let { item ->
+                    try {
+                        send(item)
+                    } catch (e: Exception) {
+                        // Anything unexpected: it stays saved and the worker sends it later.
+                        dao.update(item.copy(status = SyncStatus.PENDING, updatedAt = System.currentTimeMillis()))
+                    }
+                }
+                dao.byId(id)
+            }
+        }
+        return when (after?.status) {
+            SyncStatus.SENT -> SubmitResult.Sent(after.reference)
+            SyncStatus.FAILED, SyncStatus.NEEDS_CHECK -> {
+                dao.delete(id)
+                SubmitResult.Refused(
+                    after.lastError?.lines()?.filter { it.isNotBlank() }.orEmpty()
+                        .ifEmpty { listOf("The server did not accept the registration. Check the details and try again.") },
+                )
+            }
+            else -> {
+                SyncScheduler.enqueue(context)
+                SubmitResult.Saved
+            }
+        }
     }
 
     /** Puts a FAILED item back in the queue after the person has fixed it, or to try again. */
@@ -132,8 +203,14 @@ class RegistrationRepository(
                     SendOutcome.DONE
                 }
                 // The person is already registered. Probably this exact registration went through before.
+                // The server says what is already registered (e.g. "Someone is already registered with this phone number.").
                 code == 409 -> {
-                    markNeedsCheck(item, attempts, "This person is already registered. Check the portal before sending again.")
+                    markNeedsCheck(
+                        item,
+                        attempts,
+                        serverReasons(e.response()?.errorBody()?.string())
+                            ?: "This person is already registered. Check the portal before sending again.",
+                    )
                     SendOutcome.DONE
                 }
                 // The data was rejected. Sending it again will not help until it is fixed.

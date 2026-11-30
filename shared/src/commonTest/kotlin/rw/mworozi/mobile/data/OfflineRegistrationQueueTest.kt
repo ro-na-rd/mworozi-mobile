@@ -41,6 +41,20 @@ class OfflineRegistrationQueueTest {
     }
 
     @Test
+    fun removesOnlyTheRefusedRegistration() {
+        val queue = OfflineRegistrationQueue(MemoryKeyValueStore())
+        val refused = QueuedRegistrationItem("refused", "Name", "piggery", "farmer", "{}", createdAt = 1L)
+        val kept = QueuedRegistrationItem("kept", "Other", "piggery", "farmer", "{}", createdAt = 2L)
+
+        kotlinx.coroutines.runBlocking {
+            queue.enqueue(refused)
+            queue.enqueue(kept)
+            queue.remove("refused")
+            assertEquals(listOf(kept), queue.all())
+        }
+    }
+
+    @Test
     fun farmQueueKeepsPendingActionsSeparateByFarm() {
         val store = MemoryKeyValueStore()
         val queue = OfflineFarmQueue(store)

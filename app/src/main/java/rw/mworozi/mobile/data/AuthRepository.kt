@@ -54,6 +54,9 @@ class AuthRepository(
 
     val adminScope: String? get() = session.adminScope()
 
+    /** The signed-in person's given name, for their dashboard's greeting. */
+    val firstName: String get() = session.firstName().orEmpty()
+
     /** True until the person has chosen their own password (an issued one was used to sign in). */
     val mustChangePassword: Boolean get() = session.mustChangePassword()
 
@@ -111,6 +114,7 @@ class AuthRepository(
             scope = scope,
             mustChange = me.mustChangePassword,
         )
+        session.saveFirstName(me.firstName)
         RoleRefresh.UPDATED
     } catch (e: HttpException) {
         if (e.code() == 401) {

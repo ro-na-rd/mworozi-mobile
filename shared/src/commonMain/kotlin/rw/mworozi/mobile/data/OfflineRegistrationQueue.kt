@@ -59,6 +59,11 @@ class OfflineRegistrationQueue(
         writeItems(items.map { if (it.id == item.id) item else it })
     }
 
+    /** Takes a registration out of the outbox (one the server refused while the person waited, to correct it). */
+    suspend fun remove(id: String) = mutex.withLock {
+        writeItems(readItems().filterNot { it.id == id })
+    }
+
     private fun readItems(): List<QueuedRegistrationItem> =
         store.getString(STORAGE_KEY)?.let { json.decodeFromString(ListSerializer(QueuedRegistrationItem.serializer()), it) }
             .orEmpty()

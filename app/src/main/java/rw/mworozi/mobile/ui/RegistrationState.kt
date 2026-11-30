@@ -125,6 +125,12 @@ data class RegistrationUiState(
     val problems: List<String> = emptyList(),
     val locateMessage: String? = null,
     val submitted: Boolean = false,
+    /** Submit was pressed and the registration is being sent. */
+    val sending: Boolean = false,
+    /** The server has the registration (not only this phone). */
+    val submittedSent: Boolean = false,
+    /** Its registration number from the server, e.g. REG-2026-04718. */
+    val submittedReference: String? = null,
 ) {
     val isFarmer: Boolean get() = role?.type == "FARMER"
 

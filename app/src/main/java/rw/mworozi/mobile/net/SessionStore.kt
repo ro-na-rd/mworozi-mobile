@@ -24,6 +24,7 @@ class SessionStore(context: Context) {
                 remove(ROLE_NAME_KEY)
                 remove(ROLE_SCOPE_KEY)
                 remove(MUST_CHANGE_KEY)
+                remove(FIRST_NAME_KEY)
             } else {
                 putString(KEY, value)
             }
@@ -37,6 +38,13 @@ class SessionStore(context: Context) {
     fun adminName(): String? = prefs.getString(ROLE_NAME_KEY, null)
 
     fun adminScope(): String? = prefs.getString(ROLE_SCOPE_KEY, null)
+
+    /** The signed-in person's given name, for the greeting on their farm's dashboard ("Hello, Alice"). */
+    fun firstName(): String? = prefs.getString(FIRST_NAME_KEY, null)
+
+    fun saveFirstName(name: String?) {
+        prefs.edit().apply { putOrRemove(FIRST_NAME_KEY, name?.trim()) }.apply()
+    }
 
     /** True when the person must choose their own password before using the app. */
     fun mustChangePassword(): Boolean = prefs.getBoolean(MUST_CHANGE_KEY, false)
@@ -61,6 +69,7 @@ class SessionStore(context: Context) {
         private const val ROLE_NAME_KEY = "adminName"
         private const val ROLE_SCOPE_KEY = "adminScope"
         private const val MUST_CHANGE_KEY = "mustChangePassword"
+        private const val FIRST_NAME_KEY = "firstName"
     }
 }
 

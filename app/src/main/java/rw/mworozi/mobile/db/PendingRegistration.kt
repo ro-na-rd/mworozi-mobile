@@ -58,4 +58,7 @@ interface PendingRegistrationDao {
 
     @Query("SELECT * FROM pending_registrations ORDER BY createdAt DESC")
     fun observeAll(): Flow<List<PendingRegistration>>
+
+    @Query("DELETE FROM pending_registrations WHERE id = :id")
+    suspend fun delete(id: String)
 }
