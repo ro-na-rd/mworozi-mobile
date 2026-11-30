@@ -52,8 +52,10 @@ jobs:
             -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath build/ios \
             MWOROZI_API_BASE_URL="$MWOROZI_API_BASE_URL" \
-            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGN_IDENTITY=- \
+            CODE_SIGNING_ALLOWED=YES \
             build
+        # Ad-hoc signed ("-"), as Revyl asks for simulator builds; no Apple account is needed for a simulator.
 
       - name: Package the simulator app
         run: |
@@ -139,6 +141,70 @@ jobs:
               echo "Save \`$KEY\` as the repository variable APPETIZE_PUBLIC_KEY to keep this link for later builds."
             fi
           } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # Revyl (revyl.com): cloud iPhone simulators in the browser, 1,200 free device minutes a month. Uploads this
+      # simulator build, then opens it once on a Revyl iPhone and keeps a screenshot (artifact Mworozi-revyl), to
+      # show the real app starts there. Needs the REVYL_API_KEY secret. The first run creates the app in Revyl and
+      # prints its ID: save it as the repository variable REVYL_IOS_APP_ID so later runs add builds to the same app.
+      - name: Upload to Revyl and open it once
+        if: github.event_name != 'pull_request'
+        env:
+          REVYL_API_KEY: ${{ secrets.REVYL_API_KEY }}
+          REVYL_IOS_APP_ID: ${{ vars.REVYL_IOS_APP_ID }}
+        run: |
+          if [ -z "$REVYL_API_KEY" ]; then
+            echo "No REVYL_API_KEY secret: nothing sent to Revyl." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          curl -fsSL https://revyl.com/install.sh | sh
+          export PATH="$HOME/.revyl/bin:$PATH"
+          revyl version
+          mkdir -p revyl
+          # The ID in an answer, whatever its shape: the first "id"-like field.
+          pick_id() {
+            python3 -c '
+          import json, sys
+          want = sys.argv[1:]
+          data = json.load(sys.stdin)
+          def walk(o):
+              if isinstance(o, dict):
+                  for k in want:
+                      if isinstance(o.get(k), str) and o[k]:
+                          return o[k]
+                  for v in o.values():
+                      r = walk(v)
+                      if r: return r
+              if isinstance(o, list):
+                  for v in o:
+                      r = walk(v)
+                      if r: return r
+          print(walk(data) or "")' "$@"
+          }
+          APP_ID="$REVYL_IOS_APP_ID"
+          if [ -z "$APP_ID" ]; then
+            revyl app create --name "Mworozi" --platform ios --json | tee revyl/app.json
+            APP_ID=$(pick_id app_id id < revyl/app.json)
+            echo "Revyl app created: save \`$APP_ID\` as the repository variable REVYL_IOS_APP_ID." | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+          revyl build upload --file Mworozi-ios-simulator.zip --app "$APP_ID" --platform ios --json | tee revyl/upload.json
+          BUILD_ID=$(pick_id build_version_id version_id build_id id < revyl/upload.json)
+          echo "Revyl build: $BUILD_ID" | tee -a "$GITHUB_STEP_SUMMARY"
+          # Open it once on a Revyl iPhone, wait for the splash page to pass, keep a screenshot, close it.
+          revyl device start --platform ios --build-version-id "$BUILD_ID" --json | tee revyl/session.json
+          SESSION_ID=$(pick_id session_id id < revyl/session.json)
+          sleep 25
+          revyl device screenshot --session-id "$SESSION_ID" --out revyl/after-25s.png || true
+          revyl device stop --session-id "$SESSION_ID" || true
+          echo "Open Revyl (app.revyl.com) → Mworozi to start an iPhone with this build." | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the Revyl screenshot
+        if: always() && github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Mworozi-revyl
+          path: revyl
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: Build iOS Kotlin framework
         run: ./gradlew :shared:linkReleaseFrameworkIosSimulatorArm64
