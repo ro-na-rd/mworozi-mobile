@@ -213,6 +213,39 @@ private fun DashboardTab(container: AppContainer, onNeedsSignIn: () -> Unit) {
         )
         return
     }
+    // A system administrator: the web's platform dashboard (shared with the iPhone app), and every association to
+    // open, read-only.
+    if (container.auth.adminRole == "SYSTEM_ADMIN") {
+        var opened by rememberSaveable { mutableStateOf<String?>(null) }
+        opened?.let { code ->
+            AssociationOverviewScreen(container, scope = "view:$code", onNeedsSignIn = onNeedsSignIn, onBack = { opened = null })
+            return
+        }
+        val platform: AdminLoadViewModel<rw.mworozi.mobile.net.PlatformOverviewDto> = viewModel(
+            key = "admin-platform",
+            factory = AdminLoadViewModel.factory(container) { it.loadPlatform() },
+        )
+        val rows: AdminLoadViewModel<List<rw.mworozi.mobile.net.AdminAssociationRowDto>> = viewModel(
+            key = "admin-associations",
+            factory = AdminLoadViewModel.factory(container) { it.loadAdminAssociations() },
+        )
+        val ps by platform.state.collectAsStateWithLifecycle()
+        val rs by rows.state.collectAsStateWithLifecycle()
+        LaunchedEffect(ps.needsSignIn) { if (ps.needsSignIn) onNeedsSignIn() }
+        rw.mworozi.mobile.ui.PlatformDashboardScreen(
+            overview = ps.value,
+            associations = rs.value,
+            loading = ps.loading || rs.loading,
+            fromCache = ps.fromCache,
+            message = ps.message,
+            onRefresh = {
+                platform.refresh()
+                rows.refresh()
+            },
+            onOpenAssociation = { opened = it },
+        )
+        return
+    }
     val viewModel: AdminLoadViewModel<DashboardDto> = viewModel(
         key = "admin-dashboard",
         factory = AdminLoadViewModel.factory(container) { it.loadDashboard() },

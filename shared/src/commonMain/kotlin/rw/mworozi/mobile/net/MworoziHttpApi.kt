@@ -189,6 +189,9 @@ class MworoziHttpApi(
     suspend fun dashboard(): DashboardDto = client.get(endpoint("admin/dashboard")).body()
 
     /** Every association on the platform (system administrators). */
+    /** The system administrator's dashboard, as on the web (GET /admin/platform). */
+    suspend fun platform(): PlatformOverviewDto = client.get(endpoint("admin/platform")).body()
+
     suspend fun adminAssociations(): List<AdminAssociationRowDto> =
         client.get(endpoint("admin/associations")).body()
 

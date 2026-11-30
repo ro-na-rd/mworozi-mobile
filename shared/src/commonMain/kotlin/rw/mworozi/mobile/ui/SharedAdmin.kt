@@ -338,6 +338,29 @@ private fun DashboardScreen(
     onOpen: (String) -> Unit,
 ) {
     val isSystem = me.adminRole == "SYSTEM_ADMIN"
+    // A system administrator: the web's platform dashboard, with every association to open.
+    if (isSystem) {
+        val platform = rememberAdminLoad(context, "admin.platform", rw.mworozi.mobile.net.PlatformOverviewDto.serializer()) {
+            context.api.platform()
+        }
+        val rows = rememberAdminLoad(context, "admin.associations", ListSerializer(AdminAssociationRowDto.serializer())) {
+            context.api.adminAssociations()
+        }
+        val ps = platform.state
+        PlatformDashboardScreen(
+            overview = ps.value,
+            associations = rows.state.value,
+            loading = ps.loading || rows.state.loading,
+            fromCache = ps.fromCache,
+            message = if (ps.notAllowed) "Your role cannot see the platform dashboard." else ps.message,
+            onRefresh = {
+                platform.refresh()
+                rows.refresh()
+            },
+            onOpenAssociation = { code -> onOpen(VIEW_PREFIX + code) },
+        )
+        return
+    }
     val dashboard = rememberAdminLoad(
         context,
         "admin.dashboard.${me.activeRoleId ?: me.adminRole.orEmpty()}",
