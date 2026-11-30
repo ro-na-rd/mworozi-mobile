@@ -62,6 +62,11 @@ import rw.mworozi.mobile.net.VerifySignInDto
 import rw.mworozi.mobile.net.MworoziSessionCookie
 import rw.mworozi.mobile.platform.currentTimestampMillis
 import rw.mworozi.mobile.platform.newIdentifier
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.font.FontWeight
 
 @Composable
 @OptIn(ExperimentalLayoutApi::class)
@@ -82,6 +87,8 @@ fun SharedFarmerManagement(
     var code by remember { mutableStateOf("") }
     var farms by remember { mutableStateOf<List<FarmDto>>(emptyList()) }
     var selectedFarm by remember { mutableStateOf<FarmDto?>(null) }
+    // An open farm shows its dashboard first; its daily records are one tap away.
+    var showRecords by remember { mutableStateOf(false) }
     var records by remember { mutableStateOf<List<FarmRecordDto>>(emptyList()) }
     var pending by remember { mutableStateOf<List<QueuedFarmAction>>(emptyList()) }
     var recordType by remember { mutableStateOf("MORTALITY") }
@@ -254,6 +261,37 @@ fun SharedFarmerManagement(
         return
     }
 
+    // An open farm: its dashboard (design D5…), with the daily records one tap away.
+    val openFarm = selectedFarm
+    if (openFarm != null && !showRecords) {
+        androidx.compose.foundation.layout.Column(
+            Modifier
+                .fillMaxSize()
+                .background(Color.White)
+                .windowInsetsPadding(androidx.compose.foundation.layout.WindowInsets.safeDrawing),
+        ) {
+            FarmViewSwitch(records = false, onDashboard = {}, onRecords = { showRecords = true })
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                FarmerDashboardScreen(
+                    api = api,
+                    store = store,
+                    json = json,
+                    farm = openFarm,
+                    firstName = me?.firstName.orEmpty(),
+                    onBack = { selectedFarm = null },
+                    onSessionEnded = {
+                        session.save(null)
+                        clearAdminCache(store)
+                        signedIn = false
+                        selectedFarm = null
+                        message = "Your session ended. Sign in again."
+                    },
+                )
+            }
+        }
+        return
+    }
+
     Scaffold { insets ->
         Column(
             modifier = Modifier.fillMaxWidth().padding(insets).verticalScroll(rememberScrollState()).padding(20.dp),
@@ -261,7 +299,7 @@ fun SharedFarmerManagement(
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = onBack) { Text("Back") }
-                Text("Farmer management", style = MaterialTheme.typography.headlineSmall)
+                Text(if (selectedFarm == null) "My farms" else "Daily records", style = MaterialTheme.typography.headlineSmall)
             }
             message?.let { ManagementNotice(it) }
             if (selectedFarm == null) {
@@ -269,7 +307,7 @@ fun SharedFarmerManagement(
                 if (loading) CircularProgressIndicator()
                 farms.forEach { farm ->
                     Card(
-                        onClick = { selectedFarm = farm },
+                        onClick = { selectedFarm = farm; showRecords = false },
                         modifier = Modifier.fillMaxWidth(),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
                     ) {
@@ -296,6 +334,7 @@ fun SharedFarmerManagement(
                 ) { Text("Sign out") }
             } else {
                 val farm = selectedFarm!!
+                FarmViewSwitch(records = true, onDashboard = { showRecords = false }, onRecords = {})
                 TextButtonRow(farm.name) { selectedFarm = null }
                 Text(
                     if (farm.approved) "Farm management is available for this approved farm."
@@ -438,5 +477,28 @@ private fun TextButtonRow(title: String, onBack: () -> Unit) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedButton(onClick = onBack) { Text("Back to farms") }
         Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 12.dp))
+    }
+}
+
+/** Dashboard or daily records, for the open farm. */
+@Composable
+private fun FarmViewSwitch(records: Boolean, onDashboard: () -> Unit, onRecords: () -> Unit) {
+    Row(
+        Modifier
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .background(Color(0xFFF4F4F5), androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
+            .padding(3.dp),
+    ) {
+        listOf(false to "Dashboard", true to "Daily records").forEach { (isRecords, label) ->
+            val on = isRecords == records
+            Box(
+                Modifier
+                    .background(if (on) Color.White else Color.Transparent, androidx.compose.foundation.shape.RoundedCornerShape(6.dp))
+                    .clickable { if (isRecords) onRecords() else onDashboard() }
+                    .padding(horizontal = 14.dp, vertical = 7.dp),
+            ) {
+                Text(label, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = if (on) Color(0xFF09090B) else Color(0xFF52525B))
+            }
+        }
     }
 }

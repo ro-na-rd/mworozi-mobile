@@ -98,6 +98,22 @@ class MworoziHttpApi(
 
     suspend fun farms(): List<FarmDto> = client.get(endpoint("me/farms")).body()
 
+    /** A pig farm's records, for its dashboard. */
+    suspend fun piggery(farmId: String): PigFarmDto = client.get(endpoint("me/farms/$farmId/piggery")).body()
+
+    /** A honey collector's or processor's business, for its dashboard. */
+    suspend fun honeyBusiness(siteId: String): HoneyBusinessDto = client.get(endpoint("me/farms/$siteId/honey")).body()
+
+    /** A beekeeper's home: apiaries, hives, the honey season and alerts. */
+    suspend fun beeDashboard(): BeeDashboardDto = client.get(endpoint("me/apiculture/dashboard")).body()
+
+    /**
+     * Another business's page (hatchery, feed-mill, slaughterhouse or provider), read as it comes: the dashboard
+     * shows its lists and figures without a fixed shape.
+     */
+    suspend fun businessPage(siteId: String, kind: String): kotlinx.serialization.json.JsonObject =
+        client.get(endpoint("me/farms/$siteId/$kind")).body()
+
     suspend fun registrationStatus(reference: String): RegistrationResultDto =
         client.get(endpoint("registrations/$reference")).body()
 

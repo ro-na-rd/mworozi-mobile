@@ -4,6 +4,8 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.activity.compose.setContent
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -70,6 +72,9 @@ private fun AppNavigation(container: AppContainer) {
 
     // Anything saved while offline is sent when the app opens with a connection.
     LaunchedEffect(Unit) { SyncScheduler.enqueue(context) }
+
+    // The farm or business opened from My farms, for its dashboard.
+    var openedFarm by remember { mutableStateOf<rw.mworozi.mobile.net.FarmDto?>(null) }
 
     NavHost(navController = navController, startDestination = "splash") {
         composable("splash") {
@@ -157,7 +162,16 @@ private fun AppNavigation(container: AppContainer) {
             }
             FarmsScreen(
                 viewModel = viewModel,
-                onOpenFarm = { id -> navController.navigate("farm/$id") },
+                // Poultry farms open their screens with batches and daily records; every other farm or business its
+                // dashboard (pig farms, beekeepers, honey collectors and processors, hatcheries, feed mills…).
+                onOpenFarm = { farm ->
+                    if (rw.mworozi.mobile.ui.farmerBoard(farm) == rw.mworozi.mobile.ui.FarmerBoard.POULTRY) {
+                        navController.navigate("farm/${farm.id}")
+                    } else {
+                        openedFarm = farm
+                        navController.navigate("board")
+                    }
+                },
                 onSignOut = {
                     container.signOutAndForget()
                     navController.popBackStack("home", inclusive = false)
@@ -221,6 +235,22 @@ private fun AppNavigation(container: AppContainer) {
                 onNeedsSignIn = { navController.navigate("signin") { popUpTo("home") } },
                 onBack = { navController.popBackStack() },
             )
+        }
+        composable("board") {
+            val farm = openedFarm
+            if (farm == null) {
+                LaunchedEffect(Unit) { navController.popBackStack() }
+            } else {
+                rw.mworozi.mobile.ui.FarmerDashboardScreen(
+                    api = container.sharedApi,
+                    store = container.sharedStore,
+                    json = container.json,
+                    farm = farm,
+                    firstName = "",
+                    onBack = { navController.popBackStack() },
+                    onSessionEnded = { goToSignIn(navController) },
+                )
+            }
         }
         composable("farm/{farmId}") { entry ->
             val farmId = entry.arguments?.getString("farmId").orEmpty()

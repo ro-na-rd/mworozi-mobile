@@ -19,7 +19,8 @@ class MworoziSessionCookie(private val store: KeyValueStore) {
 
     companion object {
         const val COOKIE_NAME = "mworozi_session"
-        private const val COOKIE_KEY = "mworozi.session.cookie"
+        /** Where the cookie is kept in the store (Android points it at its own session store). */
+        const val COOKIE_KEY = "mworozi.session.cookie"
     }
 }
 

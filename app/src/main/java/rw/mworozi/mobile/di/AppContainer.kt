@@ -75,6 +75,26 @@ class AppContainer(context: Context) {
     val drafts = DraftRepository(api, json)
     val admin = AdminRepository(api, database.pendingDecisions(), database.cache(), json, appContext)
 
+    /**
+     * Storage for the shared screens (the farmer dashboards…): the phone's own storage, except the session cookie,
+     * which is the same one the rest of the app uses, so both stay signed in together.
+     */
+    val sharedStore: rw.mworozi.mobile.data.KeyValueStore = object : rw.mworozi.mobile.data.KeyValueStore {
+        private val plain = rw.mworozi.mobile.data.AndroidKeyValueStore(appContext)
+        private val cookieKey = rw.mworozi.mobile.net.MworoziSessionCookie.COOKIE_KEY
+        override fun getString(key: String): String? = if (key == cookieKey) session.cookieValue() else plain.getString(key)
+        override fun putString(key: String, value: String) = if (key == cookieKey) session.save(value) else plain.putString(key, value)
+        override fun remove(key: String) = if (key == cookieKey) session.save(null) else plain.remove(key)
+    }
+
+    /** The shared Kotlin client, for the shared screens. */
+    val sharedApi: rw.mworozi.mobile.net.MworoziHttpApi by lazy {
+        rw.mworozi.mobile.net.MworoziHttpApi(
+            baseUrl = BuildConfig.API_BASE_URL,
+            session = rw.mworozi.mobile.net.MworoziSessionCookie(sharedStore),
+        )
+    }
+
     private val background = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     /**

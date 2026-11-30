@@ -55,7 +55,7 @@ private val Page = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
 @Composable
 fun FarmsScreen(
     viewModel: FarmsViewModel,
-    onOpenFarm: (String) -> Unit,
+    onOpenFarm: (FarmDto) -> Unit,
     onSignOut: () -> Unit,
     onBack: () -> Unit,
 ) {
@@ -83,7 +83,7 @@ fun FarmsScreen(
                 item { EmptyState(t("No farms yet"), t("Your farms appear here once your registration is approved.")) }
             }
             itemsIndexed(state.farms, key = { _, farm -> farm.id }) { index, farm ->
-                Appear(index) { FarmCard(farm, onClick = { onOpenFarm(farm.id) }) }
+                Appear(index) { FarmCard(farm, onClick = { onOpenFarm(farm) }) }
             }
         }
     }

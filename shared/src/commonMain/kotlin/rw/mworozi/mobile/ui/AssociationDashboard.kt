@@ -48,12 +48,12 @@ import rw.mworozi.mobile.net.ServiceIndicatorDto
 import rw.mworozi.mobile.net.TrendPointDto
 
 // The association portal's colours (design D3): navy brand, zinc greys.
-private val D3Navy = Color(0xFF004085)
-private val D3Ink = Color(0xFF09090B)
-private val D3Muted = Color(0xFF71717A)
-private val D3Line = Color(0xFFE4E4E7)
-private val D3Tile = Color(0xFFF4F4F5)
-private val D3Panel = RoundedCornerShape(12.dp)
+internal val D3Navy = Color(0xFF004085)
+internal val D3Ink = Color(0xFF09090B)
+internal val D3Muted = Color(0xFF71717A)
+internal val D3Line = Color(0xFFE4E4E7)
+internal val D3Tile = Color(0xFFF4F4F5)
+internal val D3Panel = RoundedCornerShape(12.dp)
 
 /** What the screen shows: the overview (or null while it loads), whether it is the copy saved on the phone, a message. */
 data class AssociationDashboardState(
@@ -103,7 +103,7 @@ fun AssociationDashboardScreen(
         item { Heading(d, state) }
         if (viewing) {
             item {
-                Note(t("You are viewing this association as a system administrator. Everything here is read-only."))
+                DashNote(t("You are viewing this association as a system administrator. Everything here is read-only."))
             }
         }
         if (d == null) {
@@ -113,23 +113,23 @@ fun AssociationDashboardScreen(
                         CircularProgressIndicator(color = D3Navy)
                     }
                 } else {
-                    Note(state.message ?: t("No connection, and nothing is saved on this phone yet. Connect once to load it."))
+                    DashNote(state.message ?: t("No connection, and nothing is saved on this phone yet. Connect once to load it."))
                 }
             }
         } else {
-            state.message?.let { item { Note(it) } }
+            state.message?.let { item { DashNote(it) } }
             item { PeriodTabs(months, onMonths) }
 
             // Membership statistics
             item {
                 val m = d.membership
-                Panel(t("Membership statistics")) {
-                    TilePairs(
+                DashPanel(t("Membership statistics")) {
+                    DashTiles(
                         listOf(
-                            Tile(t("Members"), count(m.members), "▲ ${count(m.newThisQuarter)} " + t("this quarter")),
-                            Tile(t("Active"), count(m.active), "${m.activePct}% " + t("of members")),
-                            Tile(t("Applicants"), count(m.applicants), t("waiting for approval")),
-                            Tile(t("Pending invitations"), count(m.pendingActivation), t("not yet activated")),
+                            DashTile(t("Members"), dashCount(m.members), "▲ ${dashCount(m.newThisQuarter)} " + t("this quarter")),
+                            DashTile(t("Active"), dashCount(m.active), "${m.activePct}% " + t("of members")),
+                            DashTile(t("Applicants"), dashCount(m.applicants), t("waiting for approval")),
+                            DashTile(t("Pending invitations"), dashCount(m.pendingActivation), t("not yet activated")),
                         ),
                     )
                 }
@@ -139,12 +139,12 @@ fun AssociationDashboardScreen(
             val operations = d.operations.orEmpty()
             if (operations.isNotEmpty()) {
                 item {
-                    Panel("${t(sectorName(d.category))} " + t("operations")) {
-                        TilePairs(
+                    DashPanel("${t(sectorName(d.category))} " + t("operations")) {
+                        DashTiles(
                             operations.map { op ->
                                 // "review" is the registrations queue (the Review tab), not one of the lists.
                                 val page = op.page?.takeIf { it.isNotBlank() && it != "review" }
-                                Tile(op.label, op.value, op.sub.orEmpty(), page?.let { { onOpenList(it, op.label) } })
+                                DashTile(op.label, op.value, op.sub.orEmpty(), page?.let { { onOpenList(it, op.label) } })
                             },
                         )
                     }
@@ -154,15 +154,15 @@ fun AssociationDashboardScreen(
             // GIS & mapping: the members' farms and businesses with a recorded location.
             val places = d.locations.orEmpty()
             item {
-                Panel(t("GIS & mapping"), "${t(sectorName(d.category))} " + t("farms and businesses of members with a recorded location")) {
+                DashPanel(t("GIS & mapping"), "${t(sectorName(d.category))} " + t("farms and businesses of members with a recorded location")) {
                     if (places.isEmpty()) {
-                        Muted(t("No member site has a recorded location yet."))
+                        DashMuted(t("No member site has a recorded location yet."))
                     } else {
-                        Muted("${count(places.size)} " + t("records plotted"))
+                        DashMuted("${dashCount(places.size)} " + t("records plotted"))
                         DistrictBars(places)
                         (if (allPlaces) places else places.take(5)).forEach { PlaceRow(it, d.category) }
                         if (places.size > 5) {
-                            LinkButton(if (allPlaces) t("Show fewer") else "${t("All")} ${count(places.size)} " + t("locations")) {
+                            DashLink(if (allPlaces) t("Show fewer") else "${t("All")} ${dashCount(places.size)} " + t("locations")) {
                                 allPlaces = !allPlaces
                             }
                         }
@@ -172,11 +172,11 @@ fun AssociationDashboardScreen(
 
             // Anchor farmers
             item {
-                Panel(t("Anchor farmers"), t("Experienced members chosen by the association to support other members in their area.")) {
+                DashPanel(t("Anchor farmers"), t("Experienced members chosen by the association to support other members in their area.")) {
                     val anchors = state.anchors
                     when {
-                        anchors == null -> Muted(t("The anchor farmers could not be loaded. Tap Refresh to try again."))
-                        anchors.isEmpty() -> Muted(t("No anchor farmers yet. Add one from your members."))
+                        anchors == null -> DashMuted(t("The anchor farmers could not be loaded. Tap Refresh to try again."))
+                        anchors.isEmpty() -> DashMuted(t("No anchor farmers yet. Add one from your members."))
                         else -> anchors.forEach { AnchorRow(it) }
                     }
                 }
@@ -190,14 +190,14 @@ fun AssociationDashboardScreen(
                 .sortedWith(compareBy<AssociationFarmDto> { order[it.status] ?: 4 }.thenBy { it.name })
             item {
                 val shown = if (allFarms) farms else farms.take(8)
-                Panel(t("Farm performance"), "${count(shown.size)} " + t("of") + " ${count(farms.size)} " + t("farms")) {
-                    SearchBox(query, t("Search farm name or ID")) { query = it }
+                DashPanel(t("Farm performance"), "${dashCount(shown.size)} " + t("of") + " ${dashCount(farms.size)} " + t("farms")) {
+                    DashSearch(query, t("Search farm name or ID")) { query = it }
                     if (farms.isEmpty()) {
-                        Muted(if (needle.isEmpty()) t("No member farms yet.") else t("No member farms match these filters."))
+                        DashMuted(if (needle.isEmpty()) t("No member farms yet.") else t("No member farms match these filters."))
                     }
                     shown.forEach { FarmRow(it) }
                     if (farms.size > 8) {
-                        LinkButton(if (allFarms) t("Show fewer") else "${t("All")} ${count(farms.size)} " + t("farms")) { allFarms = !allFarms }
+                        DashLink(if (allFarms) t("Show fewer") else "${t("All")} ${dashCount(farms.size)} " + t("farms")) { allFarms = !allFarms }
                     }
                 }
             }
@@ -205,9 +205,9 @@ fun AssociationDashboardScreen(
             // Production trends
             val trend = d.trend.orEmpty()
             item {
-                Panel(t("Production trends"), "${d.trendLabel?.let { t(it) } ?: t("Production")} " + t("per month") + " · " + t("last") + " $months " + t("months")) {
+                DashPanel(t("Production trends"), "${d.trendLabel?.let { t(it) } ?: t("Production")} " + t("per month") + " · " + t("last") + " $months " + t("months")) {
                     if (trend.isEmpty() || trend.all { it.value == 0.0 }) {
-                        Muted(t("Nothing recorded by member farms in this period."))
+                        DashMuted(t("Nothing recorded by member farms in this period."))
                     } else {
                         TrendBars(trend, d.trendUnit.orEmpty())
                     }
@@ -218,7 +218,7 @@ fun AssociationDashboardScreen(
             val services = d.services.orEmpty()
             if (services.isNotEmpty()) {
                 item {
-                    Panel(t("Service delivery indicators")) {
+                    DashPanel(t("Service delivery indicators")) {
                         services.forEach { ServiceRow(it) }
                     }
                 }
@@ -226,8 +226,8 @@ fun AssociationDashboardScreen(
         }
         item {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlineButton(if (state.loading) t("Loading…") else t("Refresh"), enabled = !state.loading, onClick = onRefresh)
-                if (state.fromCache) Muted(t("Saved on this phone. It updates when the phone is online."))
+                DashButton(if (state.loading) t("Loading…") else t("Refresh"), enabled = !state.loading, onClick = onRefresh)
+                if (state.fromCache) DashMuted(t("Saved on this phone. It updates when the phone is online."))
             }
         }
     }
@@ -248,10 +248,10 @@ private fun Heading(d: AssociationOverviewDto?, state: AssociationDashboardState
         )
         if (d != null) {
             val farms = d.farms.orEmpty().size
-            Muted(
+            DashMuted(
                 listOf(
-                    "${count(farms)} " + if (farms == 1) t("farm") else t("farms"),
-                    "${count(d.membership.members)} " + t("members"),
+                    "${dashCount(farms)} " + if (farms == 1) t("farm") else t("farms"),
+                    "${dashCount(d.membership.members)} " + t("members"),
                     if (state.fromCache) t("saved on this phone") else t("up to date"),
                 ).joinToString(" · "),
             )
@@ -291,7 +291,7 @@ private fun PeriodTabs(months: Int, onMonths: (Int) -> Unit) {
 }
 
 @Composable
-private fun Panel(title: String, sub: String? = null, content: @Composable ColumnScope.() -> Unit) {
+internal fun DashPanel(title: String, sub: String? = null, content: @Composable ColumnScope.() -> Unit) {
     Column(
         Modifier
             .fillMaxWidth()
@@ -308,11 +308,11 @@ private fun Panel(title: String, sub: String? = null, content: @Composable Colum
     }
 }
 
-private data class Tile(val label: String, val value: String, val sub: String, val onClick: (() -> Unit)? = null)
+internal data class DashTile(val label: String, val value: String, val sub: String, val onClick: (() -> Unit)? = null)
 
 /** Grey tiles two by two, as the design's statistics on a phone. */
 @Composable
-private fun TilePairs(tiles: List<Tile>) {
+internal fun DashTiles(tiles: List<DashTile>) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         tiles.chunked(2).forEach { pair ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -345,19 +345,19 @@ private fun FarmRow(f: AssociationFarmDto) {
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            f.code?.takeIf { it.isNotBlank() }?.let { IdTag(it); Spacer(Modifier.width(8.dp)) }
+            f.code?.takeIf { it.isNotBlank() }?.let { DashIdTag(it); Spacer(Modifier.width(8.dp)) }
             Box(Modifier.weight(1f))
-            StatusBadge(farmStatus(f.status), farmTone(f.status))
+            DashBadge(farmStatus(f.status), farmTone(f.status))
         }
         Text(f.name.ifBlank { f.code.orEmpty() }, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = D3Ink)
-        Muted(listOfNotNull(f.owner, f.production?.let { t(productionName(it)) }).filter { it.isNotBlank() }.joinToString(" · "))
+        DashMuted(listOfNotNull(f.owner, f.production?.let { t(productionName(it)) }).filter { it.isNotBlank() }.joinToString(" · "))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Figure(t("District"), f.district ?: "—", Modifier.weight(1f))
-            Figure(t("Farm size"), f.size?.let { t(it) } ?: "—", Modifier.weight(1f))
-            Figure(f.animalsUnit?.replaceFirstChar { it.uppercase() }?.let { t(it) } ?: t("Animals"), f.animals?.let(::count) ?: "—", Modifier.weight(1f))
+            DashFigure(t("District"), f.district ?: "—", Modifier.weight(1f))
+            DashFigure(t("Farm size"), f.size?.let { t(it) } ?: "—", Modifier.weight(1f))
+            DashFigure(f.animalsUnit?.replaceFirstChar { it.uppercase() }?.let { t(it) } ?: t("Animals"), f.animals?.let(::dashCount) ?: "—", Modifier.weight(1f))
         }
         if (f.kpi != null) {
-            Muted("${f.kpiUnit?.let { t(it) } ?: t("Key figure")}: ${decimal(f.kpi)}")
+            DashMuted("${f.kpiUnit?.let { t(it) } ?: t("Key figure")}: ${dashDecimal(f.kpi)}")
         }
     }
 }
@@ -378,7 +378,7 @@ private fun PlaceRow(l: AssociationLocationDto, category: String?) {
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(l.name.ifBlank { l.code.orEmpty() }, fontSize = 13.5.sp, fontWeight = FontWeight.Medium, color = D3Ink)
-            Muted(
+            DashMuted(
                 listOfNotNull(
                     if (farm) t(farmLabel(category)) else l.roleTitle,
                     l.district,
@@ -387,9 +387,9 @@ private fun PlaceRow(l: AssociationLocationDto, category: String?) {
             )
         }
         when (l.status) {
-            "SUSPENDED" -> StatusBadge(t("Suspended"), Tone.WARN)
-            "PENDING_ACTIVATION" -> StatusBadge(t("Not yet activated"), Tone.PLAIN)
-            else -> StatusBadge(t("Active"), Tone.OK)
+            "SUSPENDED" -> DashBadge(t("Suspended"), DashTone.WARN)
+            "PENDING_ACTIVATION" -> DashBadge(t("Not yet activated"), DashTone.PLAIN)
+            else -> DashBadge(t("Active"), DashTone.OK)
         }
     }
 }
@@ -406,7 +406,7 @@ private fun DistrictBars(places: List<AssociationLocationDto>) {
                 Box(Modifier.weight(1f).height(8.dp).clip(RoundedCornerShape(4.dp)).background(D3Tile)) {
                     Box(Modifier.fillMaxWidth(n.toFloat() / max).fillMaxHeight().clip(RoundedCornerShape(4.dp)).background(Color(0xFF068ECE)))
                 }
-                Text(count(n), fontSize = 12.sp, fontWeight = FontWeight.Medium, color = D3Ink)
+                Text(dashCount(n), fontSize = 12.sp, fontWeight = FontWeight.Medium, color = D3Ink)
             }
         }
     }
@@ -420,11 +420,11 @@ private fun AnchorRow(a: AnchorFarmerDto) {
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(a.name, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = D3Ink, modifier = Modifier.weight(1f))
-            if (a.status == "SUSPENDED") StatusBadge(t("Suspended"), Tone.WARN) else StatusBadge(t("Active"), Tone.OK)
+            if (a.status == "SUSPENDED") DashBadge(t("Suspended"), DashTone.WARN) else DashBadge(t("Active"), DashTone.OK)
         }
-        a.farmerId?.takeIf { it.isNotBlank() }?.let { IdTag(it) }
-        Muted(listOfNotNull(a.farm, a.size?.let { t(it) }, a.district, a.sector?.let { "$it " + t("sector") }).filter { it.isNotBlank() }.joinToString(" · "))
-        a.phone?.takeIf { it.isNotBlank() }?.let { Muted(maskPhone(it)) }
+        a.farmerId?.takeIf { it.isNotBlank() }?.let { DashIdTag(it) }
+        DashMuted(listOfNotNull(a.farm, a.size?.let { t(it) }, a.district, a.sector?.let { "$it " + t("sector") }).filter { it.isNotBlank() }.joinToString(" · "))
+        a.phone?.takeIf { it.isNotBlank() }?.let { DashMuted(maskPhone(it)) }
     }
 }
 
@@ -438,7 +438,7 @@ private fun TrendBars(points: List<TrendPointDto>, unit: String) {
     ) {
         points.forEach { p ->
             Column(Modifier.weight(1f).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Bottom) {
-                if (p.value > 0) Text(short(p.value), fontSize = 9.sp, color = D3Muted, maxLines = 1)
+                if (p.value > 0) Text(dashShort(p.value), fontSize = 9.sp, color = D3Muted, maxLines = 1)
                 Box(
                     Modifier
                         .fillMaxWidth()
@@ -446,11 +446,11 @@ private fun TrendBars(points: List<TrendPointDto>, unit: String) {
                         .clip(RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp))
                         .background(if (p.value > 0) D3Navy else D3Line),
                 )
-                Text(monthShort(p.month), fontSize = 9.sp, color = D3Muted, maxLines = 1)
+                Text(dashMonth(p.month), fontSize = 9.sp, color = D3Muted, maxLines = 1)
             }
         }
     }
-    if (unit.isNotBlank()) Muted(t(unit))
+    if (unit.isNotBlank()) DashMuted(t(unit))
 }
 
 @Composable
@@ -468,7 +468,7 @@ private fun ServiceRow(s: ServiceIndicatorDto) {
 }
 
 @Composable
-private fun SearchBox(value: String, placeholder: String, onChange: (String) -> Unit) {
+internal fun DashSearch(value: String, placeholder: String, onChange: (String) -> Unit) {
     Box(
         Modifier.fillMaxWidth().border(BorderStroke(1.dp, D3Line), RoundedCornerShape(6.dp)).padding(horizontal = 10.dp, vertical = 9.dp),
     ) {
@@ -483,32 +483,32 @@ private fun SearchBox(value: String, placeholder: String, onChange: (String) -> 
     }
 }
 
-private enum class Tone { OK, WARN, PLAIN }
+internal enum class DashTone { OK, WARN, PLAIN }
 
 @Composable
-private fun StatusBadge(text: String, tone: Tone) {
+internal fun DashBadge(text: String, tone: DashTone) {
     val (bg, fg) = when (tone) {
-        Tone.OK -> Color(0xFFDCFCE7) to Color(0xFF15803D)
-        Tone.WARN -> Color(0xFFFEF3C7) to Color(0xFFB45309)
-        Tone.PLAIN -> Color.White to Color(0xFF3F3F46)
+        DashTone.OK -> Color(0xFFDCFCE7) to Color(0xFF15803D)
+        DashTone.WARN -> Color(0xFFFEF3C7) to Color(0xFFB45309)
+        DashTone.PLAIN -> Color.White to Color(0xFF3F3F46)
     }
     Box(
         Modifier
             .background(bg, RoundedCornerShape(6.dp))
-            .let { if (tone == Tone.PLAIN) it.border(BorderStroke(1.dp, D3Line), RoundedCornerShape(6.dp)) else it }
+            .let { if (tone == DashTone.PLAIN) it.border(BorderStroke(1.dp, D3Line), RoundedCornerShape(6.dp)) else it }
             .padding(horizontal = 8.dp, vertical = 3.dp),
     ) { Text(text, fontSize = 11.5.sp, fontWeight = FontWeight.Medium, color = fg, maxLines = 1) }
 }
 
 @Composable
-private fun IdTag(text: String) {
+internal fun DashIdTag(text: String) {
     Box(Modifier.background(D3Tile, RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 2.dp)) {
         Text(text, fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = Color(0xFF3F3F46))
     }
 }
 
 @Composable
-private fun Figure(label: String, value: String, modifier: Modifier) {
+internal fun DashFigure(label: String, value: String, modifier: Modifier) {
     Column(modifier) {
         Text(label, fontSize = 11.sp, color = D3Muted, maxLines = 1)
         Text(value, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = D3Ink, maxLines = 1)
@@ -516,12 +516,12 @@ private fun Figure(label: String, value: String, modifier: Modifier) {
 }
 
 @Composable
-private fun Muted(text: String) {
+internal fun DashMuted(text: String) {
     if (text.isNotBlank()) Text(text, fontSize = 12.sp, lineHeight = 16.sp, color = D3Muted)
 }
 
 @Composable
-private fun Note(text: String) {
+internal fun DashNote(text: String) {
     Box(
         Modifier
             .fillMaxWidth()
@@ -532,14 +532,14 @@ private fun Note(text: String) {
 }
 
 @Composable
-private fun LinkButton(text: String, onClick: () -> Unit) {
+internal fun DashLink(text: String, onClick: () -> Unit) {
     TextButton(onClick = onClick, contentPadding = PaddingValues(horizontal = 4.dp)) {
         Text(text, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = D3Navy)
     }
 }
 
 @Composable
-private fun OutlineButton(text: String, enabled: Boolean, onClick: () -> Unit) {
+internal fun DashButton(text: String, enabled: Boolean, onClick: () -> Unit) {
     Box(
         Modifier
             .clip(RoundedCornerShape(6.dp))
@@ -582,24 +582,24 @@ private fun farmStatus(status: String?): String = when (status) {
     else -> t("No records yet")
 }
 
-private fun farmTone(status: String?): Tone = when (status) {
-    "ON_TRACK" -> Tone.OK
-    "NEEDS_SUPPORT" -> Tone.WARN
-    else -> Tone.PLAIN
+private fun farmTone(status: String?): DashTone = when (status) {
+    "ON_TRACK" -> DashTone.OK
+    "NEEDS_SUPPORT" -> DashTone.WARN
+    else -> DashTone.PLAIN
 }
 
 private val MONTHS = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 
 /** "2026-10" → "Oct". */
-private fun monthShort(month: String): String =
+internal fun dashMonth(month: String): String =
     month.substringAfter('-').toIntOrNull()?.let { MONTHS.getOrNull(it - 1) } ?: month
 
 /** 1234 → "1,234". */
-private fun count(n: Int): String = n.toLong().toString().reversed().chunked(3).joinToString(",").reversed().removePrefix(",")
+internal fun dashCount(n: Int): String = n.toLong().toString().reversed().chunked(3).joinToString(",").reversed().removePrefix(",")
 
-private fun decimal(v: Double): String {
+internal fun dashDecimal(v: Double): String {
     val tenths = kotlin.math.round(v * 10).toLong()
-    return if (tenths % 10 == 0L) count((tenths / 10).toInt()) else "${tenths / 10}.${kotlin.math.abs(tenths % 10)}"
+    return if (tenths % 10 == 0L) dashCount((tenths / 10).toInt()) else "${tenths / 10}.${kotlin.math.abs(tenths % 10)}"
 }
 
 private fun decimal4(v: Double): String {
@@ -609,10 +609,10 @@ private fun decimal4(v: Double): String {
 }
 
 /** Short bar labels: 1200 → "1.2k". */
-private fun short(v: Double): String = when {
-    v >= 1_000_000 -> "${decimal(v / 1_000_000)}M"
-    v >= 1_000 -> "${decimal(v / 1_000)}k"
-    else -> decimal(v)
+internal fun dashShort(v: Double): String = when {
+    v >= 1_000_000 -> "${dashDecimal(v / 1_000_000)}M"
+    v >= 1_000 -> "${dashDecimal(v / 1_000)}k"
+    else -> dashDecimal(v)
 }
 
 /** "0781234567" → "078 ••• ••67", as the design shows contacts. */
