@@ -76,7 +76,7 @@ fun SharedFarmerManagement(
     farmQueue: OfflineFarmQueue,
     onBack: () -> Unit,
 ) {
-    val json = remember { Json { ignoreUnknownKeys = true; explicitNulls = false; encodeDefaults = true } }
+    val json = rw.mworozi.mobile.net.MworoziJson
     val session = remember { MworoziSessionCookie(store) }
     val sync = remember { FarmOutboxSync(farmQueue, api, json) }
     val scope = rememberCoroutineScope()

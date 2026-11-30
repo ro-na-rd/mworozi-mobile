@@ -269,13 +269,7 @@ fun SharedRegistrationApp(
     store: KeyValueStore,
     onExit: (() -> Unit)? = null,
 ) {
-    val json = remember {
-        Json {
-            ignoreUnknownKeys = true
-            explicitNulls = false
-            encodeDefaults = true
-        }
-    }
+    val json = rw.mworozi.mobile.net.MworoziJson
     var form by remember { mutableStateOf(RegistrationForm()) }
     var categories by remember { mutableStateOf<List<CategoryDto>>(emptyList()) }
     var loadingCategories by remember { mutableStateOf(false) }

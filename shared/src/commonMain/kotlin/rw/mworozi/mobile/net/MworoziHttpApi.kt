@@ -16,15 +16,24 @@ import io.ktor.http.contentType
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.serialization.json.Json
 
+/**
+ * How the app reads and writes the server's JSON, on Android and iOS. Unknown fields are ignored; nulls are left
+ * out of requests and defaults are written, as the API documents. The server writes null for an empty value (a pen
+ * without a name, a vaccination without a due date, recorded on the web): it is read as the field's default, so one
+ * empty value does not stop the whole farm from loading.
+ */
+val MworoziJson: Json = Json {
+    ignoreUnknownKeys = true
+    explicitNulls = false
+    encodeDefaults = true
+    coerceInputValues = true
+}
+
 /** Ktor API client shared by Android and iOS. The server session cookie is retained for this app session. */
 class MworoziHttpApi(
     baseUrl: String,
     session: MworoziSessionCookie,
-    json: Json = Json {
-        ignoreUnknownKeys = true
-        explicitNulls = false
-        encodeDefaults = true
-    },
+    json: Json = MworoziJson,
 ) {
     private val apiBase = baseUrl.trimEnd('/') + "/"
     private val client = HttpClient(createPlatformHttpEngine()) {

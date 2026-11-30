@@ -43,6 +43,8 @@ class AppContainer(context: Context) {
         ignoreUnknownKeys = true
         explicitNulls = false
         encodeDefaults = true
+        // The server writes null for empty values (e.g. records made on the web): read as the field's default.
+        coerceInputValues = true
     }
 
     private val vault = CredentialVault(appContext)
