@@ -82,6 +82,8 @@ fun AssociationDashboardScreen(
     onOpenList: (kind: String, title: String) -> Unit,
     onBack: (() -> Unit)? = null,
     viewing: Boolean = false,
+    /** Opens the registrations waiting for review (approve or reject); null when looking in read-only. */
+    onReview: (() -> Unit)? = null,
 ) {
     val d = state.data
     var query by remember { mutableStateOf("") }
@@ -118,6 +120,17 @@ fun AssociationDashboardScreen(
             }
         } else {
             state.message?.let { item { DashNote(it) } }
+            // The web's actions on the association's home: what waits for a decision.
+            if (onReview != null && !viewing) {
+                item {
+                    val waiting = d.membership.applicants
+                    DashButton(
+                        if (waiting > 0) t("Review registrations") + " ($waiting)" else t("Review registrations"),
+                        enabled = true,
+                        onClick = onReview,
+                    )
+                }
+            }
             item { PeriodTabs(months, onMonths) }
 
             // Membership statistics

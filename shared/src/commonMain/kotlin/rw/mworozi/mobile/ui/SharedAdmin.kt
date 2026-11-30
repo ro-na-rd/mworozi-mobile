@@ -229,6 +229,10 @@ internal fun SharedAdminHome(
     var openedScope by remember { mutableStateOf<String?>(null) }
     var openedList by remember { mutableStateOf<Pair<String, String>?>(null) }
     var membersFilter by remember { mutableStateOf<String?>(null) }
+    // A registration opened from Review or Members (Approve / Reject), and a page opened from More.
+    var openMember by remember { mutableStateOf<String?>(null) }
+    var openPage by remember { mutableStateOf<String?>(null) }
+    val canDecide = me.access != "VIEWER"
 
     Column(
         Modifier
@@ -263,6 +267,7 @@ internal fun SharedAdminHome(
                             scope = ownScope,
                             onOpenList = { kind, title -> openedList = kind to title },
                             onBack = null,
+                            onReview = { tab = TAB_REVIEW },
                         )
                         else -> DashboardScreen(
                             context = context,
@@ -272,23 +277,43 @@ internal fun SharedAdminHome(
                         )
                     }
                 }
-                TAB_REVIEW -> MembersScreen(
-                    context = context,
-                    me = me,
-                    title = "Review registrations",
-                    subtitle = "Registrations waiting for a decision.",
-                    status = "SUBMITTED",
-                    onStatusChange = null,
-                )
-                TAB_MEMBERS -> MembersScreen(
-                    context = context,
-                    me = me,
-                    title = "Members",
-                    subtitle = "Every registration in your area.",
-                    status = membersFilter,
-                    onStatusChange = { membersFilter = it },
-                )
-                else -> MoreScreen(me = me, onSignOut = onSignOut)
+                TAB_REVIEW, TAB_MEMBERS -> {
+                    val opened = openMember
+                    if (opened != null) {
+                        MemberReviewScreen(
+                            api = context.api,
+                            reference = opened,
+                            canDecide = canDecide,
+                            onBack = { openMember = null },
+                            onDecided = {},
+                        )
+                    } else if (tab == TAB_REVIEW) {
+                        MembersScreen(
+                            context = context,
+                            me = me,
+                            title = "Review registrations",
+                            subtitle = "Registrations waiting for a decision. Open one to approve or reject it.",
+                            status = "SUBMITTED",
+                            onStatusChange = null,
+                            onOpen = { openMember = it },
+                        )
+                    } else {
+                        MembersScreen(
+                            context = context,
+                            me = me,
+                            title = "Members",
+                            subtitle = "Every registration in your area.",
+                            status = membersFilter,
+                            onStatusChange = { membersFilter = it },
+                            onOpen = { openMember = it },
+                        )
+                    }
+                }
+                else -> when (openPage) {
+                    "invitations" -> InvitationsPage(context, me) { openPage = null }
+                    "administrators" -> AdministratorsScreen(context.api) { openPage = null }
+                    else -> MoreScreen(me = me, onSignOut = onSignOut, onOpenPage = { openPage = it })
+                }
             }
         }
         HorizontalDivider(color = AdminLine)
@@ -310,6 +335,10 @@ internal fun SharedAdminHome(
                         if (tab == value && value == TAB_DASHBOARD) {
                             openedScope = null
                             openedList = null
+                        }
+                        if (tab == value) {
+                            openMember = null
+                            openPage = null
                         }
                         tab = value
                     },
@@ -575,6 +604,7 @@ private fun AssociationWorkspace(
     scope: String,
     onOpenList: (kind: String, title: String) -> Unit,
     onBack: (() -> Unit)?,
+    onReview: (() -> Unit)? = null,
 ) {
     val viewing = scope.takeIf { it.startsWith(VIEW_PREFIX) }?.removePrefix(VIEW_PREFIX)
     var months by remember { mutableStateOf(12) }
@@ -602,6 +632,7 @@ private fun AssociationWorkspace(
         onOpenList = onOpenList,
         onBack = onBack,
         viewing = viewing != null,
+        onReview = onReview,
     )
 }
 
@@ -686,6 +717,7 @@ private fun MembersScreen(
     subtitle: String,
     status: String?,
     onStatusChange: ((String?) -> Unit)?,
+    onOpen: (String) -> Unit,
 ) {
     val members = rememberAdminLoad(
         context,
@@ -724,15 +756,15 @@ private fun MembersScreen(
             } else {
                 item { MutedText("${list.size} registration${if (list.size == 1) "" else "s"}") }
             }
-            items(list) { member -> MemberCard(member) }
+            items(list) { member -> MemberCard(member) { onOpen(member.reference) } }
         }
         item { RefreshButton(state.loading) { members.refresh() } }
     }
 }
 
 @Composable
-private fun MemberCard(member: MemberDto) {
-    AdminCard {
+private fun MemberCard(member: MemberDto, onClick: () -> Unit) {
+    AdminCard(onClick = onClick) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 "${member.firstName} ${member.lastName}".trim().ifBlank { member.reference },
@@ -766,7 +798,7 @@ private fun MemberCard(member: MemberDto) {
 // ---------- More ----------
 
 @Composable
-private fun MoreScreen(me: AuthMeDto, onSignOut: () -> Unit) {
+private fun MoreScreen(me: AuthMeDto, onSignOut: () -> Unit, onOpenPage: (String) -> Unit) {
     AdminList {
         item { ScreenTitle("More", null) }
         item {
@@ -785,6 +817,21 @@ private fun MoreScreen(me: AuthMeDto, onSignOut: () -> Unit) {
                 }
                 scope?.let { MutedText(it) }
                 accessName(me.access).takeIf { it.isNotBlank() }?.let { MutedText("Access: $it") }
+            }
+        }
+        // The web's administration pages, with their actions.
+        item {
+            AdminCard(onClick = { onOpenPage("invitations") }) {
+                Text("Invitations", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = AdminInk)
+                MutedText("Invite an administrator, resend or revoke an invitation.")
+            }
+        }
+        if (me.adminRole == "SYSTEM_ADMIN") {
+            item {
+                AdminCard(onClick = { onOpenPage("administrators") }) {
+                    Text("Administrators", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = AdminInk)
+                    MutedText("Every administrator and their roles; suspend or reactivate.")
+                }
             }
         }
         val otherRoles = me.roles.orEmpty().filter { it.id != me.activeRoleId }
@@ -1077,3 +1124,14 @@ private fun statusKind(status: String): ChipKind = when (status.uppercase()) {
 
 /** The date part of an ISO-8601 time ("2026-11-20T10:15:00Z" → "2026-11-20"). */
 private fun dayOf(value: String): String = value.take(10)
+
+/** Invitations, with the associations a system administrator can invite for. */
+@Composable
+private fun InvitationsPage(context: AdminContext, me: AuthMeDto, onBack: () -> Unit) {
+    val associations = if (me.adminRole == "SYSTEM_ADMIN") {
+        rememberAdminLoad(context, "admin.associations", ListSerializer(AdminAssociationRowDto.serializer())) { context.api.adminAssociations() }.state.value.orEmpty()
+    } else {
+        emptyList()
+    }
+    InvitationsScreen(context.api, me, associations.filter { it.active }, onBack)
+}

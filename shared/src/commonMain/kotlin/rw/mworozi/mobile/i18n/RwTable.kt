@@ -5,7 +5,7 @@ package rw.mworozi.mobile.i18n
 
 internal object RwTable {
     private val map: Map<String, String> by lazy {
-        HashMap<String, String>(806).apply {
+        HashMap<String, String>(834).apply {
             part0(this)
             part1(this)
         }
@@ -37,6 +37,7 @@ internal object RwTable {
         m["Apiary name"] = "Izina ry'aho inzuki zororerwa"
         m["Apiculture"] = "Ubworozi bw'inzuki"
         m["Applicants"] = "Abasaba"
+        m["Approve"] = "Emeza"
         m["Approved"] = "Byemejwe"
         m["Approved by"] = "Byemezwa na"
         m["Apr"] = "Mata"
@@ -142,6 +143,7 @@ internal object RwTable {
         m["Farm performance"] = "Umusaruro w'amafamu"
         m["Farm size"] = "Ingano y'ifamu"
         m["Farmers and businesses"] = "Aborozi n'ubucuruzi"
+        m["Farms"] = "Amafamu"
         m["Farrowed"] = "Yabyaye"
         m["Feb"] = "Gas"
         m["Feed"] = "Ibiryo"
@@ -153,6 +155,7 @@ internal object RwTable {
         m["Fields are required unless marked optional."] = "Ahantu hose hagomba kuzuzwa, keretse ahanditse ko atari ngombwa."
         m["Finisher"] = "Iyegereje kugurishwa"
         m["Finishers"] = "Izegereje kugurishwa"
+        m["First name"] = "Izina bwite"
         m["Flocks"] = "Imikumbi"
         m["Forgot?"] = "Waryibagiwe?"
         m["From"] = "Kuva"
@@ -191,6 +194,8 @@ internal object RwTable {
         m["Inspections and harvests"] = "Igenzura n'umusaruro"
         m["Inspections only"] = "Igenzura gusa"
         m["Invitations"] = "Ubutumire"
+        m["Invite administrator"] = "Tumira umuyobozi"
+        m["Invite an administrator"] = "Tumira umuyobozi"
         m["It approves your registration."] = "Ni ryo ryemeza iyandikwa ryawe."
         m["It is saved on this phone and sent as soon as there is a connection."] = "Bibikwa kuri telefone kandi bigoherezwa ako kanya mu gihe hari internet."
         m["Jan"] = "Mut"
@@ -200,6 +205,7 @@ internal object RwTable {
         m["Kinyarwanda"] = "Ikinyarwanda"
         m["Land UPI"] = "UPI y'ubutaka"
         m["Language"] = "Ururimi"
+        m["Last name"] = "Izina ry'umuryango"
         m["Last step"] = "Intambwe ya nyuma"
         m["Latitude"] = "Ubujyakuzimu (latitude)"
         m["Layer"] = "Inkoko z'amagi"
@@ -213,6 +219,7 @@ internal object RwTable {
         m["Male"] = "Gabo"
         m["Mar"] = "Wer"
         m["May"] = "Gic"
+        m["Member ID"] = "Nimero y'umunyamuryango"
         m["Member ID (optional)"] = "Nimero y'umunyamuryango (ntibikenewe)"
         m["Members"] = "Abanyamuryango"
         m["Membership"] = "Ubunyamuryango"
@@ -257,6 +264,9 @@ internal object RwTable {
         m["Occupancy now"] = "Ubu bafite"
         m["Oct"] = "Ukw"
         m["Of an association."] = "W'ishyirahamwe."
+    }
+
+    private fun part1(m: HashMap<String, String>) {
         m["On track"] = "Bigenda neza"
         m["On your membership card, if you have one."] = "Iri ku ikarita yawe y'ubunyamuryango, niba uyifite."
         m["Other"] = "Ibindi"
@@ -264,9 +274,6 @@ internal object RwTable {
         m["Password"] = "Ijambo ry'ibanga"
         m["Password changed"] = "Ijambo ry'ibanga ryahinduwe"
         m["Pen"] = "Ikiraro"
-    }
-
-    private fun part1(m: HashMap<String, String>) {
         m["Pending"] = "Bitegereje"
         m["Pending invitations"] = "Ubutumire butegereje"
         m["People"] = "Abantu"
@@ -301,6 +308,7 @@ internal object RwTable {
         m["Quantity"] = "Ingano"
         m["RAB reviews and approves"] = "RAB irasuzuma ikemeza"
         m["RDB registration"] = "Kwandikwa muri RDB"
+        m["Reactivate"] = "Ongera utangize"
         m["Recent records"] = "Amakuru aheruka"
         m["Record"] = "Andika"
         m["Records"] = "Amakuru"
@@ -311,6 +319,8 @@ internal object RwTable {
         m["Registration number"] = "Nimero y'iyandikwa"
         m["Registration submitted"] = "Iyandikwa ryoherejwe"
         m["Registrations"] = "Kwiyandikisha"
+        m["Reject"] = "Anga"
+        m["Reject registration"] = "Anga iyandikwa"
         m["Rejected"] = "Atemewe"
         m["Relationship"] = "Isano"
         m["Remove"] = "Kuraho"
@@ -321,6 +331,7 @@ internal object RwTable {
         m["Review"] = "Suzuma"
         m["Review and submit"] = "Suzuma wohereze"
         m["Review registrations"] = "Suzuma iyandikwa"
+        m["Revoke"] = "Kuraho"
         m["Revoked"] = "Byakuweho"
         m["Role"] = "Icyo ukora"
         m["Rwanda Development Board."] = "Urwego rw'Igihugu rw'Iterambere (RDB)."
@@ -335,6 +346,7 @@ internal object RwTable {
         m["Search"] = "Shakisha"
         m["Search farm name or ID"] = "Shakisha izina cyangwa nimero y'ifamu"
         m["Sector"] = "Umurenge"
+        m["Send invitation"] = "Ohereza ubutumire"
         m["Sent"] = "Byoherejwe"
         m["Sep"] = "Nze"
         m["Service delivery indicators"] = "Ibipimo by'itangwa rya serivisi"
@@ -353,10 +365,12 @@ internal object RwTable {
         m["Sold pigs"] = "Ingurube zagurishijwe"
         m["Sow"] = "Inyagazi"
         m["Stable"] = "Bihamye"
+        m["Status"] = "Uko bihagaze"
         m["Submit for approval"] = "Ohereza ngo byemezwe"
         m["Submitted"] = "Byoherejwe"
         m["Summary"] = "Incamake"
         m["Suspected disease (not confirmed)"] = "Indwara ikekwa (ntiremezwa)"
+        m["Suspend"] = "Hagarika"
         m["Suspended"] = "Yahagaritswe"
         m["System administrator"] = "Umuyobozi wa sisitemu"
         m["System administrators"] = "Abayobozi ba sisitemu"

@@ -199,6 +199,55 @@ class MworoziHttpApi(
     suspend fun dashboard(): DashboardDto = client.get(endpoint("admin/dashboard")).body()
 
     /** Every association on the platform (system administrators). */
+    // ---------- administrators' actions, the same calls the web makes ----------
+
+    /** A registration, with the person, the farms and the decision. */
+    suspend fun adminMember(reference: String): MemberDetailDto = client.get(endpoint("admin/members/$reference")).body()
+
+    /** Approves a registration. Answers 409 when it was already decided. */
+    suspend fun approveMember(reference: String) {
+        client.post(endpoint("admin/members/$reference/approve"))
+    }
+
+    /** Rejects a registration with the reason the person is told. */
+    suspend fun rejectMember(reference: String, note: String) {
+        client.post(endpoint("admin/members/$reference/reject")) {
+            contentType(ContentType.Application.Json)
+            setBody(RejectMemberDto(note))
+        }
+    }
+
+    suspend fun invitations(): List<InvitationDto> = client.get(endpoint("admin/invitations")).body()
+
+    /**
+     * Invites an administrator: [body] has firstName, lastName, phone, email, role (SYSTEM_ADMIN, NATIONAL_ADMIN or
+     * ASSOCIATION_ADMIN), association (its code) or organisation, and access (ADMIN or VIEWER). The invitation is emailed.
+     */
+    suspend fun invite(body: kotlinx.serialization.json.JsonObject) {
+        client.post(endpoint("admin/invitations")) {
+            contentType(ContentType.Application.Json)
+            setBody(body)
+        }
+    }
+
+    suspend fun resendInvitation(id: String) {
+        client.post(endpoint("admin/invitations/$id/resend"))
+    }
+
+    suspend fun revokeInvitation(id: String) {
+        client.post(endpoint("admin/invitations/$id/revoke"))
+    }
+
+    suspend fun administrators(): List<AdministratorDto> = client.get(endpoint("admin/administrators")).body()
+
+    suspend fun suspendAdministrator(id: String) {
+        client.post(endpoint("admin/administrators/$id/suspend"))
+    }
+
+    suspend fun reactivateAdministrator(id: String) {
+        client.post(endpoint("admin/administrators/$id/reactivate"))
+    }
+
     /** The system administrator's dashboard, as on the web (GET /admin/platform). */
     suspend fun platform(): PlatformOverviewDto = client.get(endpoint("admin/platform")).body()
 
