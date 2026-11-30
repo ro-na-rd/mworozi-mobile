@@ -20,10 +20,14 @@
     <string>Mworozi</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
+    <!-- The version people see, and the build number: TestFlight needs a new build number for every upload (CI sets it). -->
     <key>CFBundleShortVersionString</key>
-    <string>0.1.0</string>
+    <string>$(MARKETING_VERSION)</string>
     <key>CFBundleVersion</key>
-    <string>1</string>
+    <string>$(CURRENT_PROJECT_VERSION)</string>
+    <!-- Only standard HTTPS: no export-compliance questions on every TestFlight build. -->
+    <key>ITSAppUsesNonExemptEncryption</key>
+    <false/>
     <key>LSRequiresIPhoneOS</key>
     <true/>
     <!-- The API address. Set MWOROZI_API_BASE_URL in project.yml: the PC's LAN address while testing, https://mworozi.rw/api/v1/ for release. -->

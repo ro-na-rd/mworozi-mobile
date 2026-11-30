@@ -1,0 +1,149 @@
+name: iOS TestFlight
+
+# Builds the iOS app for real iPhones, signs it and uploads it to App Store Connect, where it appears in TestFlight
+# (a few minutes after the upload, once Apple has processed it). Testers install TestFlight from the App Store and
+# open the invitation: Mworozi then sits on the home screen like any app.
+#
+# Run it from GitHub: Actions → iOS TestFlight → Run workflow (once this file is on the main branch), or push a tag
+# starting with ios-v from any branch:   git tag ios-v0.1.0-2 && git push origin ios-v0.1.0-2
+#
+# What it needs once (see docs/ios-testflight.md):
+#   - repository variable  APPLE_TEAM_ID                  the 10-character Team ID of the Apple Developer account
+#   - secret               APP_STORE_CONNECT_KEY_ID       the App Store Connect API key's Key ID
+#   - secret               APP_STORE_CONNECT_ISSUER_ID    the Issuer ID shown above the API keys
+#   - secret               APP_STORE_CONNECT_KEY_P8       the whole contents of the downloaded AuthKey_XXXX.p8 file
+#   - the app created in App Store Connect with the bundle ID rw.mworozi.mobile
+# Without them it still builds the app for iPhones (unsigned), to show the build works, and says what is missing.
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "ios-v*"
+
+jobs:
+  testflight:
+    runs-on: macos-latest
+    env:
+      MWOROZI_API_BASE_URL: ${{ vars.MWOROZI_API_BASE_URL || 'https://mworozi.rw/api/v1/' }}
+      TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+      KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+      ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+      KEY_P8: ${{ secrets.APP_STORE_CONNECT_KEY_P8 }}
+      # A new build number for every upload: TestFlight refuses a number it already has.
+      BUILD_NUMBER: ${{ github.run_number }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate --spec iosApp/project.yml
+
+      - name: Check the Apple account details
+        id: account
+        run: |
+          missing=""
+          [ -n "$TEAM_ID" ] || missing="$missing APPLE_TEAM_ID (variable)"
+          [ -n "$KEY_ID" ] || missing="$missing APP_STORE_CONNECT_KEY_ID"
+          [ -n "$ISSUER_ID" ] || missing="$missing APP_STORE_CONNECT_ISSUER_ID"
+          [ -n "$KEY_P8" ] || missing="$missing APP_STORE_CONNECT_KEY_P8"
+          if [ -n "$missing" ]; then
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            {
+              echo "### TestFlight: Apple account details missing"
+              echo ""
+              echo "Missing:$missing. The app is built for iPhones without signing, to check the build; nothing is uploaded."
+              echo "See docs/ios-testflight.md."
+            } | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+            KEY_PATH="$RUNNER_TEMP/AuthKey_${KEY_ID}.p8"
+            printf '%s\n' "$KEY_P8" > "$KEY_PATH"
+            echo "KEY_PATH=$KEY_PATH" >> "$GITHUB_ENV"
+          fi
+
+      - name: Build for iPhone without signing (no account yet)
+        if: steps.account.outputs.ready != 'true'
+        run: |
+          xcodebuild \
+            -project iosApp/Mworozi.xcodeproj \
+            -scheme Mworozi \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath build/Mworozi.xcarchive \
+            MWOROZI_API_BASE_URL="$MWOROZI_API_BASE_URL" \
+            CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
+            CODE_SIGNING_ALLOWED=NO \
+            archive
+          APP=build/Mworozi.xcarchive/Products/Applications/Mworozi.app
+          echo "Architectures: $(lipo -archs "$APP/Mworozi")" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "Version: $(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Info.plist") ($(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP/Info.plist"))" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # Signing is automatic: with the API key, Xcode registers the app ID and makes the distribution certificate and
+      # profile itself (cloud-managed), so no certificate file has to be kept in GitHub.
+      - name: Archive for the App Store
+        if: steps.account.outputs.ready == 'true'
+        run: |
+          xcodebuild \
+            -project iosApp/Mworozi.xcodeproj \
+            -scheme Mworozi \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath build/Mworozi.xcarchive \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$KEY_PATH" \
+            -authenticationKeyID "$KEY_ID" \
+            -authenticationKeyIssuerID "$ISSUER_ID" \
+            DEVELOPMENT_TEAM="$TEAM_ID" \
+            CODE_SIGN_STYLE=Automatic \
+            MWOROZI_API_BASE_URL="$MWOROZI_API_BASE_URL" \
+            CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
+            archive
+
+      - name: Upload to TestFlight
+        if: steps.account.outputs.ready == 'true'
+        run: |
+          cat > "$RUNNER_TEMP/ExportOptions.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>upload</string>
+            <key>teamID</key><string>${TEAM_ID}</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>manageAppVersionAndBuildNumber</key><false/>
+            <key>uploadSymbols</key><true/>
+          </dict>
+          </plist>
+          EOF
+          xcodebuild -exportArchive \
+            -archivePath build/Mworozi.xcarchive \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" \
+            -exportPath build/export \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$KEY_PATH" \
+            -authenticationKeyID "$KEY_ID" \
+            -authenticationKeyIssuerID "$ISSUER_ID"
+          {
+            echo "### Uploaded to TestFlight"
+            echo ""
+            echo "Mworozi build $BUILD_NUMBER is in App Store Connect. It shows in TestFlight once Apple has processed it"
+            echo "(usually 5 to 30 minutes); testers in the TestFlight group get it then."
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Remove the API key from the runner
+        if: always()
+        run: rm -f "$RUNNER_TEMP"/AuthKey_*.p8
