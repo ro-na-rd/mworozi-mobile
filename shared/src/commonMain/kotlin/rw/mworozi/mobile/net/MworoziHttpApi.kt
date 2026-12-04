@@ -14,6 +14,7 @@ import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.contentType
+import io.ktor.http.encodeURLPath
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.serialization.json.Json
 
@@ -126,6 +127,10 @@ class MworoziHttpApi(
 
     /** A beekeeper's home: apiaries, hives, the honey season and alerts. */
     suspend fun beeDashboard(): BeeDashboardDto = client.get(endpoint("me/apiculture/dashboard")).body()
+
+    /** Follows a honey batch from the hive through processing to sale. */
+    suspend fun honeyTrace(code: String): HoneyTraceDto =
+        client.get(endpoint("me/apiculture/trace/${code.encodeURLPath()}")).body()
 
     /**
      * Another business's page (hatchery, feed-mill, slaughterhouse or provider), read as it comes: the dashboard

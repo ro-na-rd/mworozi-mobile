@@ -201,6 +201,22 @@ data class BeeDashboardDto(
 )
 
 @Serializable
+data class HoneyTraceDto(
+    val code: String = "",
+    val kind: String = "",
+    val title: String = "",
+    val steps: List<HoneyTraceStepDto> = emptyList(),
+)
+
+@Serializable
+data class HoneyTraceStepDto(
+    val date: String = "",
+    val stage: String = "",
+    val detail: String = "",
+    val reference: String = "",
+)
+
+@Serializable
 data class BeeHoneySeasonDto(val season: kotlinx.serialization.json.JsonElement? = null, val honeyKg: Double = 0.0, val harvests: Int = 0)
 
 @Serializable

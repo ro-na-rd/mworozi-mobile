@@ -25,6 +25,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -35,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.ktor.client.plugins.ResponseException
 import kotlinx.io.IOException
+import kotlinx.coroutines.launch
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
@@ -48,12 +50,19 @@ import rw.mworozi.mobile.i18n.t
 import rw.mworozi.mobile.net.BeeDashboardDto
 import rw.mworozi.mobile.net.FarmDto
 import rw.mworozi.mobile.net.HoneyBusinessDto
+import rw.mworozi.mobile.net.HoneyTraceDto
 import rw.mworozi.mobile.net.MworoziHttpApi
 import rw.mworozi.mobile.net.PigFarmDto
 import rw.mworozi.mobile.net.PoultryDashboardDto
 
 /** Which dashboard a farm or business opens, as the web's farmer portal chooses its menu. */
 enum class FarmerBoard { POULTRY, PIGGERY, BEEKEEPER, HONEY, HATCHERY, FEED, SLAUGHTER, PROVIDER, OTHER }
+
+private data class TraceLookupState(
+    val loading: Boolean = false,
+    val value: HoneyTraceDto? = null,
+    val message: String? = null,
+)
 
 fun farmerBoard(farm: FarmDto): FarmerBoard {
     val farmer = farm.role == null || farm.role == "farmer"
@@ -106,6 +115,9 @@ fun FarmerDashboardScreen(
     var bees by remember(farm.id) { mutableStateOf<BeeDashboardDto?>(null) }
     var honey by remember(farm.id) { mutableStateOf<HoneyBusinessDto?>(null) }
     var page by remember(farm.id) { mutableStateOf<JsonObject?>(null) }
+    var traceCode by remember(farm.id) { mutableStateOf("") }
+    var traceState by remember(farm.id) { mutableStateOf(TraceLookupState()) }
+    val scope = rememberCoroutineScope()
 
     LaunchedEffect(farm.id, refresh) {
         loading = true
@@ -117,7 +129,10 @@ fun FarmerDashboardScreen(
             r.value
         } catch (e: ResponseException) {
             when (e.response.status.value) {
-                401 -> onSessionEnded()
+                401 -> {
+                    traceState = TraceLookupState(message = t("Your session has ended. Sign in again."))
+                    onSessionEnded()
+                }
                 403 -> message = t("This farm is waiting for approval. Its dashboard opens once it is approved.")
                 404 -> message = t("This farm is not found. It may have been removed.")
                 else -> message = t("The server is not available. Try again later.")
@@ -149,6 +164,28 @@ fun FarmerDashboardScreen(
         loading = false
     }
 
+    fun lookupHoneyTrace() {
+        val code = traceCode.trim()
+        if (code.isBlank() || traceState.loading) return
+        traceState = TraceLookupState(loading = true)
+        scope.launch {
+            try {
+                traceState = TraceLookupState(value = api.honeyTrace(code))
+            } catch (e: ResponseException) {
+                when (e.response.status.value) {
+                    401 -> onSessionEnded()
+                    403 -> traceState = TraceLookupState(message = t("Your account cannot view this trace."))
+                    404 -> traceState = TraceLookupState(message = t("Trace not found."))
+                    else -> traceState = TraceLookupState(message = t("Could not load trace. Try again later."))
+                }
+            } catch (e: IOException) {
+                traceState = TraceLookupState(message = t("Connect to the internet to trace this batch."))
+            } catch (e: SerializationException) {
+                traceState = TraceLookupState(message = t("The server sent an answer the app does not understand."))
+            }
+        }
+    }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize().background(Color(0xFFFAFAFA)),
         contentPadding = PaddingValues(16.dp),
@@ -170,7 +207,18 @@ fun FarmerDashboardScreen(
         when (board) {
             FarmerBoard.POULTRY -> poultry?.let { poultryBoard(it) }
             FarmerBoard.PIGGERY -> pigs?.let { pigBoard(it, fattening = farm.production == "meat") }
-            FarmerBoard.BEEKEEPER -> bees?.let { beeBoard(it) }
+            FarmerBoard.BEEKEEPER -> bees?.let {
+                beeBoard(
+                    data = it,
+                    traceCode = traceCode,
+                    traceState = traceState,
+                    onTraceCodeChange = { code ->
+                        traceCode = code
+                        traceState = TraceLookupState()
+                    },
+                    onTrace = ::lookupHoneyTrace,
+                )
+            }
             FarmerBoard.HONEY -> honey?.let { honeyBoard(it) }
             FarmerBoard.HATCHERY, FarmerBoard.FEED, FarmerBoard.SLAUGHTER, FarmerBoard.PROVIDER -> page?.let { businessBoard(it) }
             FarmerBoard.OTHER -> item {
@@ -360,15 +408,21 @@ private fun LazyListScope.pigBoard(s: PigFarmDto, fattening: Boolean) {
 
 // ---------- beekeeper (D5c) ----------
 
-private fun LazyListScope.beeBoard(d: BeeDashboardDto) {
+private fun LazyListScope.beeBoard(
+    data: BeeDashboardDto,
+    traceCode: String,
+    traceState: TraceLookupState,
+    onTraceCodeChange: (String) -> Unit,
+    onTrace: () -> Unit,
+) {
     item {
         DashPanel(t("My apiaries")) {
             DashTiles(
                 listOf(
-                    DashTile(t("Apiaries"), dashCount(d.apiaries), t("registered")),
-                    DashTile(t("Hives"), dashCount(d.hives), "${dashCount(d.occupiedHives)} " + t("occupied") + " · ${d.occupiedPct}%"),
-                    DashTile(t("Honey this season"), "${dashDecimal(d.honeySeason?.honeyKg ?: 0.0)} kg", "${d.honeySeason?.harvests ?: 0} " + t("harvests")),
-                    DashTile(t("Colony health alerts"), dashCount(d.colonyHealthAlerts), t("open")),
+                    DashTile(t("Apiaries"), dashCount(data.apiaries), t("registered")),
+                    DashTile(t("Hives"), dashCount(data.hives), "${dashCount(data.occupiedHives)} " + t("occupied") + " · ${data.occupiedPct}%"),
+                    DashTile(t("Honey this season"), "${dashDecimal(data.honeySeason?.honeyKg ?: 0.0)} kg", "${data.honeySeason?.harvests ?: 0} " + t("harvests")),
+                    DashTile(t("Colony health alerts"), dashCount(data.colonyHealthAlerts), t("open")),
                 ),
             )
         }
@@ -377,14 +431,14 @@ private fun LazyListScope.beeBoard(d: BeeDashboardDto) {
         NoticePanel(
             t("Alerts"),
             t("Health alerts and reminders"),
-            d.alerts.map { Notice(it.dueOn.orEmpty(), it.title, listOfNotNull(it.apiaryCode, it.hiveCode, it.detail).joinToString(" · "), DashTone.WARN) },
+            data.alerts.map { Notice(it.dueOn.orEmpty(), it.title, listOfNotNull(it.apiaryCode, it.hiveCode, it.detail).joinToString(" · "), DashTone.WARN) },
             t("No alerts."),
         )
     }
     item {
         DashPanel(t("Apiaries")) {
-            if (d.apiaryList.isEmpty()) DashMuted(t("No apiary yet."))
-            d.apiaryList.forEach { a ->
+            if (data.apiaryList.isEmpty()) DashMuted(t("No apiary yet."))
+            data.apiaryList.forEach { a ->
                 ListRow(
                     title = a.name.ifBlank { a.code.orEmpty() },
                     lines = listOfNotNull(
@@ -394,6 +448,36 @@ private fun LazyListScope.beeBoard(d: BeeDashboardDto) {
                     ),
                     badge = a.status?.let { statusWord(it) },
                 )
+            }
+        }
+    }
+    item {
+        DashPanel(t("Trace honey"), t("Follow a batch from the hive through processing to sale.")) {
+            DashSearch(traceCode, t("Enter a batch code"), onTraceCodeChange)
+            DashButton(
+                if (traceState.loading) t("Loading…") else t("Trace honey"),
+                enabled = traceCode.isNotBlank() && !traceState.loading,
+                onClick = onTrace,
+            )
+            traceState.message?.let { DashMuted(it) }
+            traceState.value?.let { trace ->
+                Text(trace.title.ifBlank { trace.code }, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = D3Ink)
+                if (trace.kind.isNotBlank()) DashMuted(t(trace.kind))
+                if (trace.steps.isEmpty()) {
+                    DashMuted(t("No trace steps yet."))
+                } else {
+                    trace.steps.forEach { step ->
+                        ListRow(
+                            title = step.stage.ifBlank { t("Unknown") },
+                            lines = listOfNotNull(
+                                step.date.takeIf { it.isNotBlank() },
+                                step.detail.takeIf { it.isNotBlank() },
+                                step.reference.takeIf { it.isNotBlank() },
+                            ),
+                            badge = null,
+                        )
+                    }
+                }
             }
         }
     }

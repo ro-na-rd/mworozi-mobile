@@ -16,8 +16,8 @@ participant registration, attendance and cancellation, member communications, no
 material sharing, existing-vet onboarding and provider access controls. Android association
 administrators now enter the shared management UI after sign-in. The shared UI also supports report-run history and
 report generation. Association GIS location rows validate coordinates and open the selected site in OpenStreetMap
-on both platforms. The iOS app target uses this same Kotlin UI and shared offline queues. Other association-portal
-prototype modules are not yet fully implemented in mobile.
+on both platforms; beekeeper dashboards can look up a honey batch's trace. The iOS app target uses this same Kotlin
+UI and shared offline queues. Other association-portal prototype modules are not yet fully implemented in mobile.
 
 **iPhone support is still in progress, not yet validated for release.** This repository includes an iOS app
 bootstrap and XcodeGen project specification, but an iOS build, install, sign-in, and end-to-end server workflow
