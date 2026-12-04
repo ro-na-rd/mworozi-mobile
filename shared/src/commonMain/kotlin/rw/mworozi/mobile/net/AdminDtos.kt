@@ -140,6 +140,192 @@ data class AnchorFarmerDto(
     val since: String? = null,
 )
 
+@Serializable
+data class AnchorCandidateDto(
+    val userId: String = "",
+    val farmerId: String? = null,
+    val name: String = "",
+    val category: String? = null,
+    val district: String? = null,
+    val size: String? = null,
+)
+
+@Serializable
+data class NewAnchorDto(
+    val userId: String,
+    val level: String,
+    val areaIds: List<Int>,
+)
+
+@Serializable
+data class AnchorScopeDto(
+    val level: String,
+    val areaIds: List<Int>,
+)
+
+@Serializable
+data class AssociationVetRequestsDto(
+    val requests: List<AssociationAskedRequestDto> = emptyList(),
+    val needsVets: Int = 0,
+    val open: Int = 0,
+)
+
+@Serializable
+data class AssociationAskedRequestDto(
+    val id: String = "",
+    val code: String = "",
+    val farm: AssociationRequestFarmDto? = null,
+    val reason: String = "",
+    val urgency: String = "",
+    val preferredOn: String? = null,
+    val details: String? = null,
+    val askedAt: String? = null,
+    val state: String = "",
+    val proposals: List<AssociationVetProposalDto> = emptyList(),
+    val chosenVet: String? = null,
+    val vet: String? = null,
+)
+
+@Serializable
+data class AssociationRequestFarmDto(
+    val id: String = "",
+    val code: String? = null,
+    val name: String = "",
+    val farmer: String? = null,
+    val farmerPhone: String? = null,
+    val sector: String? = null,
+    val district: String? = null,
+)
+
+@Serializable
+data class AssociationVetProposalDto(
+    val vetId: String = "",
+    val name: String = "",
+    val phone: String? = null,
+    val proposedAt: String? = null,
+    val declined: Boolean = false,
+)
+
+@Serializable
+data class AssociationVetCandidateDto(
+    val id: String = "",
+    val name: String = "",
+    val phone: String? = null,
+    val categoryName: String? = null,
+    val status: String = "",
+    val workload: Int = 0,
+    val clients: Int = 0,
+    val covers: String? = null,
+    val distanceKm: Double? = null,
+)
+
+@Serializable
+data class AssignAssociationVetDto(
+    val vetIds: List<String>,
+    val note: String = "",
+)
+
+@Serializable
+data class AssociationTrainingDto(
+    val id: String = "",
+    val title: String = "",
+    val valueChain: String = "",
+    val topic: String = "",
+    val heldOn: String = "",
+    val place: String = "",
+    val capacity: Int? = null,
+    val registered: Int = 0,
+)
+
+@Serializable
+data class NewAssociationTrainingDto(
+    val title: String,
+    val valueChain: String,
+    val topic: String,
+    val heldOn: String,
+    val place: String,
+    val capacity: Int? = null,
+)
+
+@Serializable
+data class AssociationCommunicationDto(
+    val audiences: List<AssociationAudienceDto> = emptyList(),
+    val messages: List<JsonObject> = emptyList(),
+    val templates: List<AssociationMessageTemplateDto> = emptyList(),
+    val sentToday: Int = 0,
+    val perDay: Int = 0,
+)
+
+@Serializable
+data class AssociationAudienceDto(
+    val value: String = "",
+    val label: String = "",
+    val members: Int = 0,
+)
+
+@Serializable
+data class AssociationMessageTemplateDto(
+    val id: String = "",
+    val name: String = "",
+    val body: String = "",
+    val used: Int = 0,
+    val lastUsedAt: String? = null,
+)
+
+@Serializable
+data class NewAssociationMessageDto(
+    val title: String,
+    val body: String,
+    val references: List<String>,
+)
+
+@Serializable
+data class MyNotificationsDto(
+    val unread: Int = 0,
+    val archived: Int = 0,
+    val items: List<MyNotificationDto> = emptyList(),
+)
+
+@Serializable
+data class MyNotificationDto(
+    val id: String = "",
+    val kind: String = "",
+    val category: String = "",
+    val title: String = "",
+    val body: String = "",
+    val link: String? = null,
+    val read: Boolean = false,
+    val createdAt: String = "",
+    val archivedAt: String? = null,
+)
+
+@Serializable
+data class AssociationUserDto(
+    val userId: String = "",
+    val invitationId: String? = null,
+    val name: String = "",
+    val phone: String = "",
+    val email: String = "",
+    val access: String = "",
+    val role: String = "",
+    val canDo: String = "",
+    val lastActive: String? = null,
+    val status: String = "",
+    val you: Boolean = false,
+)
+
+@Serializable
+data class NewAssociationUserDto(
+    val firstName: String,
+    val lastName: String,
+    val phone: String,
+    val email: String,
+    val access: String,
+)
+
+@Serializable
+data class ChangeAssociationAccessDto(val access: String)
+
 /**
  * One member added by hand, as the import's columns. Dates are YYYY-MM-DD here; the server checks every field
  * with the same rules as an imported row.
@@ -256,6 +442,8 @@ data class MemberDetailDto(
     val associationName: String? = null,
     val memberId: String? = null,
     val status: String = "",
+    /** ACTIVE, SUSPENDED or REMOVED association membership, when returned by the API. */
+    val operational: String? = null,
     val approver: String? = null,
     val sites: Int = 0,
     val district: String? = null,
@@ -314,6 +502,12 @@ data class SiteAnswerDto(
 @Serializable
 data class RejectMemberDto(
     val note: String,
+)
+
+@Serializable
+data class OperationalChangeDto(
+    val status: String,
+    val reason: String? = null,
 )
 
 // ---------- the admin dashboard, a registration's records, invitations and administrators ----------

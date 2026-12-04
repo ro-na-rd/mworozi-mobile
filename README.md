@@ -9,9 +9,12 @@ and the farm management screens.
 ## Status
 
 The Android app remains the production-ready client, with its existing Room/WorkManager registration and farm
-management flows. A Kotlin Multiplatform `shared` module now contains a second, shared Compose flow for registration
-and basic farmer management. On Android, open **Shared registration and management** from the home screen to try it;
-the iOS app target uses that same Kotlin UI and shared offline queues.
+management flows. A Kotlin Multiplatform `shared` module contains a shared Compose flow for registration and farmer
+management. It includes server-backed registration drafts, manual association member entry, anchor-farmer management,
+member operational status changes, association-user access management, vet-request assignment, training scheduling,
+member communications, and notification reading. Android association administrators now enter the shared management
+UI after sign-in; the iOS app target uses that same Kotlin UI and shared offline queues. Other association-portal
+prototype modules are not yet fully implemented in mobile.
 
 **iPhone support is still in progress, not yet validated for release.** This repository includes an iOS app
 bootstrap and XcodeGen project specification, but an iOS build, install, sign-in, and end-to-end server workflow
@@ -19,7 +22,9 @@ have not yet been verified. An Android APK cannot be installed on iPhone. Final 
 require macOS and Xcode.
 
 The shared registration flow saves submissions locally and syncs when online or when the user requests a sync.
-Its reference data must be loaded once while online before first-time offline registration; it does not yet share
+It can also save a server-backed draft to finish later and reopen it with the same email and password; draft
+save/resume requires a network connection, and the password is not kept in the local draft. Its reference data must
+be loaded once while online before first-time offline registration; it does not yet share
 the Android Room database or its WorkManager background sync. The shared farmer-management screen currently
 supports farm selection, daily records, and an offline record queue; it is not yet equivalent to the full Android
 farm-management feature set.
@@ -43,8 +48,9 @@ server may already have accepted it, the app marks it for a portal check instead
 1. Install Android Studio (it brings the Android SDK and a JDK).
 2. Start the backend on port 4001 (see the backend README) and the database.
 3. Open this folder in Android Studio and let Gradle sync.
-4. Run on an emulator. The debug build calls `http://10.0.2.2:4001/api/v1/`, which is the PC's localhost from inside
-   the emulator. For a physical phone, change `API_BASE_URL` in `app/build.gradle.kts` to the PC's LAN address.
+4. Run on an emulator against the local backend, or build a debug APK against the live backend with
+   `.\gradlew.bat :app:assembleDebug -PapiBaseUrl=https://mworozi.rw/api/v1/`. For a physical phone using a local
+   backend, pass `-PapiBaseUrl=http://<PC-LAN-IP>:4001/api/v1/`. The release build uses the live backend.
 5. Run unit tests with `.\gradlew.bat testDebugUnitTest` on Windows or `./gradlew testDebugUnitTest` on macOS/Linux.
 6. To build the iOS app, use a Mac with Xcode, install XcodeGen, run `xcodegen generate --spec iosApp/project.yml`,
    then build the generated project in Xcode.

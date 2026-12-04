@@ -75,6 +75,7 @@ fun SharedFarmerManagement(
     store: KeyValueStore,
     farmQueue: OfflineFarmQueue,
     onBack: () -> Unit,
+    onContinueDraft: () -> Unit,
 ) {
     val json = rw.mworozi.mobile.net.MworoziJson
     val session = remember { MworoziSessionCookie(store) }
@@ -223,6 +224,7 @@ fun SharedFarmerManagement(
             json = json,
             onSignedIn = { signedIn = true; message = "Signed in." },
             onRegister = onBack,
+            onContinueDraft = onContinueDraft,
             message = message?.takeIf { it != "Signed in." && it != "Signed out." },
         )
         return

@@ -84,6 +84,7 @@ fun AssociationDashboardScreen(
     viewing: Boolean = false,
     /** Opens the registrations waiting for review (approve or reject); null when looking in read-only. */
     onReview: (() -> Unit)? = null,
+    onManageAnchors: (() -> Unit)? = null,
 ) {
     val d = state.data
     var query by remember { mutableStateOf("") }
@@ -191,6 +192,9 @@ fun AssociationDashboardScreen(
                         anchors == null -> DashMuted(t("The anchor farmers could not be loaded. Tap Refresh to try again."))
                         anchors.isEmpty() -> DashMuted(t("No anchor farmers yet. Add one from your members."))
                         else -> anchors.forEach { AnchorRow(it) }
+                    }
+                    if (onManageAnchors != null && !viewing) {
+                        DashButton(t("Manage anchor farmers"), enabled = true, onClick = onManageAnchors)
                     }
                 }
             }

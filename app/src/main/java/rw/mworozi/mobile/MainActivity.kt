@@ -106,7 +106,7 @@ private fun AppNavigation(container: AppContainer) {
                 items = items,
                 onNewRegistration = { navController.navigate("register") },
                 onMyFarms = { navController.navigate("farms") },
-                onReview = { navController.navigate("admin") },
+                onReview = { navController.navigate("shared") },
                 onSharedApp = { navController.navigate("shared") },
                 onRetry = { id -> scope.launch { container.registrations.requeue(id) } },
             )
@@ -121,19 +121,10 @@ private fun AppNavigation(container: AppContainer) {
             )
         }
         composable("shared") {
-            val store = remember { AndroidKeyValueStore(context) }
-            val session = remember { MworoziSessionCookie(store) }
-            val api = remember {
-                MworoziHttpApi(
-                    baseUrl = BuildConfig.API_BASE_URL,
-                    session = session,
-                )
-            }
+            val store = container.sharedStore
+            val api = container.sharedApi
             val registrations = remember { OfflineRegistrationQueue(store) }
             val farmQueue = remember { OfflineFarmQueue(store) }
-            DisposableEffect(api) {
-                onDispose { api.close() }
-            }
             SharedRegistrationApp(
                 api = api,
                 registrations = registrations,
@@ -146,11 +137,11 @@ private fun AppNavigation(container: AppContainer) {
             val viewModel: SignInViewModel = viewModel(factory = SignInViewModel.factory(container))
             SignInScreen(
                 viewModel = viewModel,
-                // Administrators and associations land on the review list; farmers on their farms.
+                // Administrators use the shared Kotlin Multiplatform management UI; farmers use their farms.
                 onSignedIn = {
                     val next = when {
                         container.auth.mustChangePassword -> "change-password"
-                        container.auth.isAdmin -> "admin"
+                        container.auth.isAdmin -> "shared"
                         else -> "farms"
                     }
                     navController.navigate(next) { popUpTo("signin") { inclusive = true } }
@@ -196,7 +187,7 @@ private fun AppNavigation(container: AppContainer) {
             ChangePasswordScreen(
                 viewModel = viewModel,
                 onDone = {
-                    val next = if (container.auth.isAdmin) "admin" else "farms"
+                    val next = if (container.auth.isAdmin) "shared" else "farms"
                     navController.navigate(next) { popUpTo("change-password") { inclusive = true } }
                 },
                 onBack = { navController.popBackStack() },
@@ -290,13 +281,13 @@ private fun AppNavigation(container: AppContainer) {
 
 /**
  * Where the app opens, from saved state only: the welcome walkthrough once, then sign-in when nobody is signed in.
- * A signed-in person goes to their dashboard: administrators to the admin screens, farmers to their farms (and on to their farm's dashboard).
+ * A signed-in person goes to their dashboard: administrators to shared Kotlin Multiplatform screens, farmers to their farms.
  */
 // After the splash page: the sign-in page, or the person's own screens when this phone is already signed in.
 private fun launchDestination(container: AppContainer): String = when {
     !container.auth.isSignedIn -> "signin"
     container.auth.mustChangePassword -> "change-password"
-    container.auth.isAdmin -> "admin"
+    container.auth.isAdmin -> "shared"
     // A farmer goes to their farms, and from there straight to their farm's dashboard (as the design).
     else -> "farms"
 }

@@ -6,6 +6,7 @@ import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.request.delete
 import io.ktor.client.request.get
 import io.ktor.client.request.parameter
+import io.ktor.client.request.patch
 import io.ktor.client.request.post
 import io.ktor.client.request.put
 import io.ktor.client.request.setBody
@@ -213,6 +214,9 @@ class MworoziHttpApi(
     /** A registration, with the person, the farms and the decision. */
     suspend fun adminMember(reference: String): MemberDetailDto = client.get(endpoint("admin/members/$reference")).body()
 
+    suspend fun adminMemberRecords(reference: String): MemberRecordsDto =
+        client.get(endpoint("admin/members/$reference/records")).body()
+
     /** Approves a registration. Answers 409 when it was already decided. */
     suspend fun approveMember(reference: String) {
         client.post(endpoint("admin/members/$reference/approve"))
@@ -225,6 +229,22 @@ class MworoziHttpApi(
             setBody(RejectMemberDto(note))
         }
     }
+
+    /** Changes an association member's operational status (ACTIVE, SUSPENDED or REMOVED). */
+    suspend fun changeMemberOperational(reference: String, body: OperationalChangeDto) {
+        client.post(endpoint("admin/association/members/$reference/operational")) {
+            contentType(ContentType.Application.Json)
+            setBody(body)
+        }
+    }
+
+    /** Adds one member to the signed-in association after the person has given consent. */
+    suspend fun addAssociationMember(body: AddMemberDto, consent: Boolean): ImportResultDto =
+        client.post(endpoint("admin/association/members")) {
+            parameter("consent", consent)
+            contentType(ContentType.Application.Json)
+            setBody(body)
+        }.body()
 
     suspend fun invitations(): List<InvitationDto> = client.get(endpoint("admin/invitations")).body()
 
@@ -273,11 +293,105 @@ class MworoziHttpApi(
             association?.let { parameter("association", it) }
         }.body()
 
+    suspend fun associationVetRequests(): AssociationVetRequestsDto =
+        client.get(endpoint("admin/association/vet-requests")).body()
+
+    suspend fun associationVetCandidates(requestId: String): List<AssociationVetCandidateDto> =
+        client.get(endpoint("admin/association/vet-requests/$requestId/vets")).body()
+
+    suspend fun assignAssociationVet(requestId: String, body: AssignAssociationVetDto) {
+        client.post(endpoint("admin/association/vet-requests/$requestId/proposals")) {
+            contentType(ContentType.Application.Json)
+            setBody(body)
+        }
+    }
+
+    suspend fun associationTrainings(): List<AssociationTrainingDto> =
+        client.get(endpoint("admin/association/trainings")).body()
+
+    suspend fun scheduleAssociationTraining(body: NewAssociationTrainingDto): AssociationTrainingDto =
+        client.post(endpoint("admin/association/trainings")) {
+            contentType(ContentType.Application.Json)
+            setBody(body)
+        }.body()
+
+    suspend fun associationCommunication(): AssociationCommunicationDto =
+        client.get(endpoint("admin/association/communication")).body()
+
+    suspend fun sendAssociationMessage(body: NewAssociationMessageDto): ApiTextResponse =
+        client.post(endpoint("admin/association/messages")) {
+            contentType(ContentType.Application.Json)
+            setBody(body)
+        }.asTextResponse()
+
+    suspend fun myNotifications(): MyNotificationsDto =
+        client.get(endpoint("me/notifications")).body()
+
+    suspend fun markNotificationRead(id: String) {
+        client.post(endpoint("me/notifications/$id/read"))
+    }
+
+    suspend fun markAllNotificationsRead() {
+        client.post(endpoint("me/notifications/read-all"))
+    }
+
     /** The association's anchor farmers. */
     suspend fun associationAnchors(association: String? = null): List<rw.mworozi.mobile.net.AnchorFarmerDto> =
         client.get(endpoint("admin/association/anchors")) {
             association?.let { parameter("association", it) }
         }.body()
+
+    suspend fun anchorCandidates(query: String? = null): List<AnchorCandidateDto> =
+        client.get(endpoint("admin/association/anchors/candidates")) {
+            query?.takeIf { it.isNotBlank() }?.let { parameter("q", it) }
+        }.body()
+
+    suspend fun addAnchor(body: NewAnchorDto) {
+        client.post(endpoint("admin/association/anchors")) {
+            contentType(ContentType.Application.Json)
+            setBody(body)
+        }
+    }
+
+    suspend fun updateAnchorScope(userId: String, body: AnchorScopeDto) {
+        client.put(endpoint("admin/association/anchors/$userId/scope")) {
+            contentType(ContentType.Application.Json)
+            setBody(body)
+        }
+    }
+
+    suspend fun suspendAnchor(userId: String) {
+        client.post(endpoint("admin/association/anchors/$userId/suspend"))
+    }
+
+    suspend fun reactivateAnchor(userId: String) {
+        client.post(endpoint("admin/association/anchors/$userId/reactivate"))
+    }
+
+    suspend fun removeAnchor(userId: String) {
+        client.delete(endpoint("admin/association/anchors/$userId"))
+    }
+
+    suspend fun associationUsers(): List<AssociationUserDto> =
+        client.get(endpoint("admin/association/users")).body()
+
+    suspend fun inviteAssociationUser(body: NewAssociationUserDto) {
+        client.post(endpoint("admin/association/users")) {
+            contentType(ContentType.Application.Json)
+            setBody(body)
+        }
+    }
+
+    suspend fun changeAssociationUserAccess(userId: String, access: String) {
+        client.patch(endpoint("admin/association/users/$userId")) {
+            contentType(ContentType.Application.Json)
+            setBody(ChangeAssociationAccessDto(access))
+        }
+    }
+
+    suspend fun removeAssociationUser(userId: String) {
+        client.delete(endpoint("admin/association/users/$userId"))
+    }
 
     /** One list of the association's operations, e.g. broilers, slaughterhouses or beekeepers (an overview tile's page). */
     suspend fun sectorPage(kind: String, association: String? = null): SectorPageDto =

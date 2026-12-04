@@ -82,6 +82,7 @@ internal fun SharedSignInPage(
     json: Json,
     onSignedIn: () -> Unit,
     onRegister: () -> Unit,
+    onContinueDraft: () -> Unit,
     /** Why the person is back on this page (for example the session ended), shown under the title. */
     message: String? = null,
 ) {
@@ -205,7 +206,7 @@ internal fun SharedSignInPage(
                         ) { Text("Register", fontSize = 15.sp, fontWeight = FontWeight.Medium, color = Ink) }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                             Text("Saved a registration to finish later? ", fontSize = 13.sp, color = Muted)
-                            Text("Continue it", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = LinkBlue, modifier = Modifier.clickableNoRipple(onRegister))
+                            Text("Continue it", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = LinkBlue, modifier = Modifier.clickableNoRipple(onContinueDraft))
                         }
                     }
                     SignInStep.CODE -> {

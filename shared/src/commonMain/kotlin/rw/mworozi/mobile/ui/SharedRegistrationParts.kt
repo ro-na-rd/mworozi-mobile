@@ -524,8 +524,23 @@ internal fun RegSecondaryButton(
 
 /** The bar under each step: the hint (first step) or Back, and the blue "Save and continue" or "Submit for approval". */
 @Composable
-internal fun RegBottomBar(first: Boolean, last: Boolean, busy: Boolean, onBack: () -> Unit, onNext: () -> Unit) {
+internal fun RegBottomBar(
+    first: Boolean,
+    last: Boolean,
+    busy: Boolean,
+    onBack: () -> Unit,
+    onNext: () -> Unit,
+    onSaveLater: (() -> Unit)? = null,
+) {
     Column(Modifier.fillMaxWidth().background(Color.White)) {
+        onSaveLater?.let { save ->
+            RegSecondaryButton(
+                "Save and finish later",
+                save,
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                enabled = !busy,
+            )
+        }
         HorizontalDivider(color = RegLine)
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),

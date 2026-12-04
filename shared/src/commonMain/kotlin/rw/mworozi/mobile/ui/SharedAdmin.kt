@@ -28,6 +28,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -37,6 +38,7 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import rw.mworozi.mobile.i18n.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -61,7 +63,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.ktor.client.plugins.ResponseException
+import io.ktor.client.statement.bodyAsText
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.io.IOException
 import kotlinx.serialization.KSerializer
@@ -79,9 +83,17 @@ import rw.mworozi.mobile.net.AnchorFarmerDto
 import rw.mworozi.mobile.net.AssociationOverviewDto
 import rw.mworozi.mobile.net.AuthMeDto
 import rw.mworozi.mobile.net.AuthRoleDto
+import rw.mworozi.mobile.net.AddMemberDto
+import rw.mworozi.mobile.net.AdminAreaDto
+import rw.mworozi.mobile.net.AnchorCandidateDto
+import rw.mworozi.mobile.net.AnchorScopeDto
+import rw.mworozi.mobile.net.AssociationUserDto
+import rw.mworozi.mobile.net.NewAssociationUserDto
 import rw.mworozi.mobile.net.DashboardDto
+import rw.mworozi.mobile.net.ImportResultDto
 import rw.mworozi.mobile.net.MemberDto
 import rw.mworozi.mobile.net.MworoziHttpApi
+import rw.mworozi.mobile.net.NewAnchorDto
 import rw.mworozi.mobile.net.SectorPageDto
 import rw.mworozi.mobile.net.SwitchRoleDto
 
@@ -241,7 +253,11 @@ internal fun SharedAdminHome(
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)),
     ) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            when (tab) {
+            if (openPage == "add-member") {
+                AddAssociationMemberScreen(context.api) { openPage = null }
+            } else if (openPage == "anchors") {
+                AnchorManagementScreen(context.api) { openPage = null }
+            } else when (tab) {
                 TAB_DASHBOARD -> {
                     val scope = openedScope
                     val list = openedList
@@ -267,7 +283,8 @@ internal fun SharedAdminHome(
                             scope = ownScope,
                             onOpenList = { kind, title -> openedList = kind to title },
                             onBack = null,
-                            onReview = { tab = TAB_REVIEW },
+                            onReview = if (me.access != "VIEWER") ({ tab = TAB_REVIEW }) else null,
+                            onManageAnchors = if (me.access != "VIEWER") ({ openPage = "anchors" }) else null,
                         )
                         else -> DashboardScreen(
                             context = context,
@@ -284,6 +301,7 @@ internal fun SharedAdminHome(
                             api = context.api,
                             reference = opened,
                             canDecide = canDecide,
+                            canManageMembers = me.adminRole == "ASSOCIATION_ADMIN" && me.access != "VIEWER",
                             onBack = { openMember = null },
                             onDecided = {},
                         )
@@ -306,12 +324,32 @@ internal fun SharedAdminHome(
                             status = membersFilter,
                             onStatusChange = { membersFilter = it },
                             onOpen = { openMember = it },
+                            onAddMember = if (me.adminRole == "ASSOCIATION_ADMIN" && me.access != "VIEWER") {
+                                { openPage = "add-member" }
+                            } else null,
                         )
                     }
                 }
                 else -> when (openPage) {
                     "invitations" -> InvitationsPage(context, me) { openPage = null }
                     "administrators" -> AdministratorsScreen(context.api) { openPage = null }
+                    "association-users" -> AssociationUsersScreen(context.api) { openPage = null }
+                    "vet-requests" -> AssociationVetRequestsPage(
+                        api = context.api,
+                        canManage = me.access != "VIEWER",
+                        onBack = { openPage = null },
+                    )
+                    "trainings" -> AssociationTrainingsPage(
+                        api = context.api,
+                        canManage = me.access != "VIEWER",
+                        onBack = { openPage = null },
+                    )
+                    "communication" -> AssociationCommunicationPage(
+                        api = context.api,
+                        canManage = me.access != "VIEWER",
+                        onBack = { openPage = null },
+                    )
+                    "notifications" -> MyNotificationsPage(context.api) { openPage = null }
                     else -> MoreScreen(me = me, onSignOut = onSignOut, onOpenPage = { openPage = it })
                 }
             }
@@ -605,6 +643,7 @@ private fun AssociationWorkspace(
     onOpenList: (kind: String, title: String) -> Unit,
     onBack: (() -> Unit)?,
     onReview: (() -> Unit)? = null,
+    onManageAnchors: (() -> Unit)? = null,
 ) {
     val viewing = scope.takeIf { it.startsWith(VIEW_PREFIX) }?.removePrefix(VIEW_PREFIX)
     var months by remember { mutableStateOf(12) }
@@ -633,7 +672,292 @@ private fun AssociationWorkspace(
         onBack = onBack,
         viewing = viewing != null,
         onReview = onReview,
+        onManageAnchors = onManageAnchors,
     )
+}
+
+@Composable
+@OptIn(ExperimentalLayoutApi::class)
+private fun AnchorManagementScreen(api: MworoziHttpApi, onBack: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val levels = listOf("PROVINCE", "DISTRICT", "SECTOR", "CELL")
+    var anchors by remember { mutableStateOf<List<AnchorFarmerDto>?>(null) }
+    var candidates by remember { mutableStateOf<List<AnchorCandidateDto>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+    var busy by remember { mutableStateOf(false) }
+    var adding by remember { mutableStateOf(false) }
+    var editingUserId by remember { mutableStateOf<String?>(null) }
+    var candidateQuery by remember { mutableStateOf("") }
+    var selectedUserId by remember { mutableStateOf<String?>(null) }
+    var level by remember { mutableStateOf("DISTRICT") }
+    var parentPath by remember { mutableStateOf<List<AdminAreaDto>>(emptyList()) }
+    var areaOptions by remember { mutableStateOf<List<AdminAreaDto>>(emptyList()) }
+    var selectedAreaIds by remember { mutableStateOf<Set<Int>>(emptySet()) }
+    var areaLoading by remember { mutableStateOf(false) }
+    var refresh by remember { mutableStateOf(0) }
+    var removeUserId by remember { mutableStateOf<String?>(null) }
+    var message by remember { mutableStateOf<String?>(null) }
+    val targetLevel = levels.indexOf(level).coerceAtLeast(0)
+    val selectingParent = parentPath.size < targetLevel
+    val formOpen = adding || editingUserId != null
+
+    LaunchedEffect(refresh) {
+        loading = true
+        try {
+            anchors = api.associationAnchors()
+            message = null
+        } catch (e: ResponseException) {
+            message = "The anchor farmers could not be loaded (HTTP ${e.response.status.value})."
+        } catch (e: IOException) {
+            message = "Connect to the internet to manage anchor farmers."
+        } finally {
+            loading = false
+        }
+    }
+
+    LaunchedEffect(adding, candidateQuery) {
+        if (adding) {
+            delay(250)
+            try {
+                candidates = api.anchorCandidates(candidateQuery)
+            } catch (e: ResponseException) {
+                message = "Eligible members could not be loaded (HTTP ${e.response.status.value})."
+            } catch (e: IOException) {
+                message = "Connect to the internet to find eligible members."
+            }
+        }
+    }
+
+    LaunchedEffect(formOpen, level, parentPath) {
+        if (!formOpen) {
+            areaOptions = emptyList()
+            areaLoading = false
+            return@LaunchedEffect
+        }
+        areaLoading = true
+        selectedAreaIds = emptySet()
+        try {
+            areaOptions = parentPath.lastOrNull()?.let { api.children(it.id) } ?: api.provinces()
+            message = null
+        } catch (e: ResponseException) {
+            areaOptions = emptyList()
+            message = "Areas could not be loaded (HTTP ${e.response.status.value})."
+        } catch (e: IOException) {
+            areaOptions = emptyList()
+            message = "Connect to the internet to choose an area."
+        } finally {
+            areaLoading = false
+        }
+    }
+
+    fun runAnchorAction(anchor: AnchorFarmerDto, action: String) {
+        busy = true
+        scope.launch {
+            try {
+                when (action) {
+                    "SUSPEND" -> api.suspendAnchor(anchor.userId)
+                    "REACTIVATE" -> api.reactivateAnchor(anchor.userId)
+                    "REMOVE" -> api.removeAnchor(anchor.userId)
+                }
+                removeUserId = null
+                message = "Anchor farmer updated."
+                refresh++
+            } catch (e: ResponseException) {
+                message = "The change was rejected (HTTP ${e.response.status.value})."
+            } catch (e: IOException) {
+                message = "Connect to the internet to update this anchor farmer."
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    fun saveAnchor() {
+        val userId = selectedUserId ?: editingUserId ?: return
+        val areaIds = selectedAreaIds.toList()
+        if (areaIds.isEmpty()) return
+        busy = true
+        scope.launch {
+            try {
+                if (editingUserId == null) {
+                    api.addAnchor(NewAnchorDto(userId, level, areaIds))
+                    message = "Anchor farmer added."
+                } else {
+                    api.updateAnchorScope(userId, AnchorScopeDto(level, areaIds))
+                    message = "Anchor farmer's area updated."
+                }
+                adding = false
+                editingUserId = null
+                selectedUserId = null
+                parentPath = emptyList()
+                selectedAreaIds = emptySet()
+                refresh++
+            } catch (e: ResponseException) {
+                message = "The change was rejected (HTTP ${e.response.status.value})."
+            } catch (e: IOException) {
+                message = "Connect to the internet to save this anchor farmer."
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    AdminList {
+        item { BackButton(onBack) }
+        item { ScreenTitle("Anchor farmers", "Choose approved members to support farmers in their area.") }
+        message?.let { item { MutedText(it) } }
+        if (formOpen) {
+            item {
+                AdminCard {
+                    Text(if (adding) "Add an anchor farmer" else "Change area", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = AdminInk)
+                    if (adding) {
+                        OutlinedTextField(
+                            value = candidateQuery,
+                            onValueChange = { candidateQuery = it },
+                            label = { Text("Search eligible members") },
+                            singleLine = true,
+                            enabled = !busy,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        candidates.forEach { candidate ->
+                            AdminCard(onClick = { selectedUserId = candidate.userId }) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Checkbox(
+                                        checked = selectedUserId == candidate.userId,
+                                        onCheckedChange = { selectedUserId = if (it) candidate.userId else null },
+                                        enabled = !busy,
+                                    )
+                                    Column {
+                                        Text(candidate.name, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = AdminInk)
+                                        MutedText(listOfNotNull(candidate.farmerId, candidate.category, candidate.district).joinToString(" · "))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Text("Area level", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = AdminInk)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        levels.forEach { value ->
+                            FilterChip(
+                                selected = level == value,
+                                onClick = {
+                                    level = value
+                                    parentPath = emptyList()
+                                    selectedAreaIds = emptySet()
+                                },
+                                label = { Text(value.lowercase().replaceFirstChar { it.uppercase() }) },
+                            )
+                        }
+                    }
+                    if (parentPath.isNotEmpty()) {
+                        Text("Within ${parentPath.joinToString(" / ") { it.name }}", fontSize = 13.sp, color = AdminMuted)
+                        TextButton(onClick = { parentPath = parentPath.dropLast(1) }, enabled = !busy) {
+                            Text("Change parent area")
+                        }
+                    }
+                    when {
+                        areaLoading -> CircularProgressIndicator()
+                        areaOptions.isEmpty() -> MutedText("No areas are available at this level.")
+                        selectingParent -> {
+                            Text("Choose ${levels[parentPath.size].lowercase()}", fontSize = 14.sp, color = AdminInk)
+                            areaOptions.forEach { area ->
+                                AdminCard(onClick = { parentPath = parentPath + area }) {
+                                    Text(area.name, fontSize = 14.sp, color = AdminInk)
+                                }
+                            }
+                        }
+                        else -> {
+                            Text("Choose one or more ${level.lowercase()} areas", fontSize = 14.sp, color = AdminInk)
+                            areaOptions.forEach { area ->
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Checkbox(
+                                        checked = area.id in selectedAreaIds,
+                                        onCheckedChange = { selected ->
+                                            selectedAreaIds = if (selected) selectedAreaIds + area.id else selectedAreaIds - area.id
+                                        },
+                                        enabled = !busy,
+                                    )
+                                    Text(area.name, fontSize = 14.sp, color = AdminInk)
+                                }
+                            }
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = ::saveAnchor,
+                        enabled = !busy && selectedAreaIds.isNotEmpty() && (editingUserId != null || selectedUserId != null),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(if (busy) "Saving…" else if (adding) "Add anchor farmer" else "Save area", color = AdminBlue)
+                    }
+                    TextButton(
+                        onClick = {
+                            adding = false
+                            editingUserId = null
+                            selectedUserId = null
+                            parentPath = emptyList()
+                            selectedAreaIds = emptySet()
+                        },
+                        enabled = !busy,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("Cancel") }
+                }
+            }
+        } else {
+            item {
+                OutlinedButton(
+                    onClick = {
+                        adding = true
+                        editingUserId = null
+                        selectedUserId = null
+                        candidateQuery = ""
+                        level = "DISTRICT"
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("Add anchor farmer", color = AdminBlue) }
+            }
+            if (anchors == null && loading) item { CircularProgressIndicator() }
+            else if (anchors.isNullOrEmpty()) item { MutedText("No anchor farmers yet.") }
+            items(anchors.orEmpty()) { anchor ->
+                AdminCard {
+                    Text(anchor.name, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = AdminInk)
+                    MutedText(
+                        listOfNotNull(anchor.farmerId, anchor.category, anchor.district, anchor.sector)
+                            .joinToString(" · "),
+                    )
+                    anchor.farm?.takeIf { it.isNotBlank() }?.let { MutedText(it) }
+                    StatusChip(anchor.status.orEmpty().ifBlank { "ACTIVE" }, if (anchor.status == "SUSPENDED") ChipKind.WAIT else ChipKind.OK)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = {
+                            editingUserId = anchor.userId
+                            selectedUserId = anchor.userId
+                            level = "DISTRICT"
+                            parentPath = emptyList()
+                        }, enabled = !busy) { Text("Change area", color = AdminBlue) }
+                        if (anchor.status == "SUSPENDED") {
+                            OutlinedButton(onClick = { runAnchorAction(anchor, "REACTIVATE") }, enabled = !busy) {
+                                Text("Reactivate", color = AdminBlue)
+                            }
+                        } else {
+                            OutlinedButton(onClick = { runAnchorAction(anchor, "SUSPEND") }, enabled = !busy) {
+                                Text("Suspend", color = AdminBlue)
+                            }
+                        }
+                        OutlinedButton(onClick = { removeUserId = anchor.userId }, enabled = !busy) {
+                            Text("Remove", color = Color(0xFFB91C1C))
+                        }
+                    }
+                    if (removeUserId == anchor.userId) {
+                        Text("Switch this anchor back to a normal member?", fontSize = 13.sp, color = AdminInk)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton(onClick = { runAnchorAction(anchor, "REMOVE") }, enabled = !busy) { Text("Confirm removal") }
+                            TextButton(onClick = { removeUserId = null }, enabled = !busy) { Text("Cancel") }
+                        }
+                    }
+                }
+            }
+        }
+        item { RefreshButton(loading || busy) { refresh++ } }
+    }
 }
 
 /** One list of the association's operations (e.g. broilers, breeding farms, beekeepers): each row's columns. */
@@ -718,6 +1042,7 @@ private fun MembersScreen(
     status: String?,
     onStatusChange: ((String?) -> Unit)?,
     onOpen: (String) -> Unit,
+    onAddMember: (() -> Unit)? = null,
 ) {
     val members = rememberAdminLoad(
         context,
@@ -728,6 +1053,13 @@ private fun MembersScreen(
     val list = state.value
     AdminList {
         item { ScreenTitle(title, subtitle) }
+        onAddMember?.let { addMember ->
+            item {
+                OutlinedButton(onClick = addMember, modifier = Modifier.fillMaxWidth()) {
+                    Text("Add a member", fontWeight = FontWeight.SemiBold, color = AdminBlue)
+                }
+            }
+        }
         if (onStatusChange != null) {
             item {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -763,6 +1095,112 @@ private fun MembersScreen(
 }
 
 @Composable
+private fun AddAssociationMemberScreen(api: MworoziHttpApi, onBack: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val fields = remember {
+        listOf(
+            "firstName" to "First name",
+            "lastName" to "Last name",
+            "phone" to "Phone",
+            "nationalId" to "National ID",
+            "email" to "Email",
+            "sex" to "Sex",
+            "dateOfBirth" to "Date of birth (YYYY-MM-DD)",
+            "district" to "District",
+            "sector" to "Sector",
+            "cell" to "Cell",
+            "village" to "Village",
+            "actorType" to "Actor type",
+            "farmName" to "Farm or business name",
+            "farmType" to "Farm type (optional)",
+            "memberId" to "Member ID (optional)",
+        )
+    }
+    var values by remember { mutableStateOf(fields.associate { it.first to "" }) }
+    var consent by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf<String?>(null) }
+
+    fun addMember() {
+        busy = true
+        message = null
+        scope.launch {
+            try {
+                val result: ImportResultDto = api.addAssociationMember(
+                    AddMemberDto(
+                        firstName = values["firstName"].orEmpty().trim(),
+                        lastName = values["lastName"].orEmpty().trim(),
+                        phone = values["phone"].orEmpty().trim(),
+                        nationalId = values["nationalId"].orEmpty().trim(),
+                        email = values["email"].orEmpty().trim(),
+                        sex = values["sex"].orEmpty().trim(),
+                        dateOfBirth = values["dateOfBirth"].orEmpty().trim(),
+                        district = values["district"].orEmpty().trim(),
+                        sector = values["sector"].orEmpty().trim(),
+                        cell = values["cell"].orEmpty().trim(),
+                        village = values["village"].orEmpty().trim(),
+                        actorType = values["actorType"].orEmpty().trim(),
+                        farmName = values["farmName"].orEmpty().trim(),
+                        farmType = values["farmType"].orEmpty().trim(),
+                        memberId = values["memberId"].orEmpty().trim(),
+                    ),
+                    consent = true,
+                )
+                if (result.added > 0) {
+                    message = "Member added. An activation link will be sent to their email."
+                    values = fields.associate { it.first to "" }
+                    consent = false
+                } else {
+                    message = "The member was not added. Check the details and try again."
+                }
+            } catch (e: ResponseException) {
+                val response = runCatching { e.response.bodyAsText() }.getOrNull().orEmpty()
+                val detail = Regex("\"message\"\\s*:\\s*\\[?\"([^\"]+)\"").find(response)?.groupValues?.get(1)
+                message = detail ?: "The server rejected the member (HTTP ${e.response.status.value})."
+            } catch (e: IOException) {
+                message = "Connect to the internet to add a member."
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    AdminList {
+        item { BackButton(onBack) }
+        item { ScreenTitle("Add a member", "The association must have the person's consent.") }
+        fields.forEach { (key, label) ->
+            item {
+                OutlinedTextField(
+                    value = values[key].orEmpty(),
+                    onValueChange = { value -> values = values + (key to value) },
+                    label = { Text(label) },
+                    singleLine = true,
+                    enabled = !busy,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(checked = consent, onCheckedChange = { consent = it }, enabled = !busy)
+                Text("This person agreed to be registered by the association.", fontSize = 14.sp, color = AdminInk)
+            }
+        }
+        message?.let { item { MutedText(it) } }
+        item {
+            OutlinedButton(
+                onClick = ::addMember,
+                enabled = consent && !busy && values["firstName"].orEmpty().isNotBlank() &&
+                    values["lastName"].orEmpty().isNotBlank(),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(if (busy) "Adding…" else "Add member", color = AdminBlue)
+            }
+        }
+    }
+}
+
+@Composable
 private fun MemberCard(member: MemberDto, onClick: () -> Unit) {
     AdminCard(onClick = onClick) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -792,6 +1230,174 @@ private fun MemberCard(member: MemberDto, onClick: () -> Unit) {
             Text("${member.pendingSites} farm(s) waiting for a decision", fontSize = 14.sp, color = AdminBlue)
         }
         member.decisionNote?.takeIf { it.isNotBlank() }?.let { MutedText("Note: $it") }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AssociationUsersScreen(api: MworoziHttpApi, onBack: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val accessOptions = listOf("ADMIN", "MEMBERSHIP", "DATA_CLERK", "VIEWER")
+    var users by remember { mutableStateOf<List<AssociationUserDto>?>(null) }
+    var refresh by remember { mutableStateOf(0) }
+    var loading by remember { mutableStateOf(true) }
+    var busy by remember { mutableStateOf(false) }
+    var inviting by remember { mutableStateOf(false) }
+    var firstName by remember { mutableStateOf("") }
+    var lastName by remember { mutableStateOf("") }
+    var phone by remember { mutableStateOf("") }
+    var email by remember { mutableStateOf("") }
+    var access by remember { mutableStateOf("MEMBERSHIP") }
+    var removeUserId by remember { mutableStateOf<String?>(null) }
+    var message by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(refresh) {
+        loading = true
+        try {
+            users = api.associationUsers()
+            message = null
+        } catch (e: ResponseException) {
+            message = "Association users could not be loaded (HTTP ${e.response.status.value})."
+        } catch (e: IOException) {
+            message = "Connect to the internet to manage association users."
+        } finally {
+            loading = false
+        }
+    }
+
+    fun performAction(success: String, onSuccess: () -> Unit = {}, action: suspend () -> Unit) {
+        busy = true
+        scope.launch {
+            try {
+                action()
+                message = success
+                onSuccess()
+                refresh++
+            } catch (e: ResponseException) {
+                message = "The change was rejected (HTTP ${e.response.status.value})."
+            } catch (e: IOException) {
+                message = "Connect to the internet to save this change."
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    AdminList {
+        item { BackButton(onBack) }
+        item { ScreenTitle("Association users & roles", "Access changes are enforced by the server and recorded in its audit trail.") }
+        message?.let { item { MutedText(it) } }
+        if (inviting) {
+            item {
+                AdminCard {
+                    Text("Invite a colleague", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = AdminInk)
+                    OutlinedTextField(firstName, { firstName = it }, label = { Text("First name") }, singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(lastName, { lastName = it }, label = { Text("Last name") }, singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(phone, { phone = it }, label = { Text("Phone") }, singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(email, { email = it }, label = { Text("Email") }, singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth())
+                    Text("Access", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = AdminInk)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        accessOptions.forEach { option ->
+                            FilterChip(
+                                selected = access == option,
+                                onClick = { access = option },
+                                label = { Text(option.replace('_', ' ').lowercase().replaceFirstChar { it.uppercase() }) },
+                                enabled = !busy,
+                            )
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            performAction(
+                                success = "Invitation sent.",
+                                onSuccess = {
+                                    inviting = false
+                                    firstName = ""
+                                    lastName = ""
+                                    phone = ""
+                                    email = ""
+                                },
+                            ) {
+                                api.inviteAssociationUser(
+                                    NewAssociationUserDto(
+                                        firstName = firstName.trim(),
+                                        lastName = lastName.trim(),
+                                        phone = phone.trim(),
+                                        email = email.trim(),
+                                        access = access,
+                                    ),
+                                )
+                            }
+                        },
+                        enabled = !busy && firstName.isNotBlank() && lastName.isNotBlank() && phone.isNotBlank() && email.isNotBlank(),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text(if (busy) "Sending…" else "Send invitation", color = AdminBlue) }
+                    TextButton(onClick = { inviting = false }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                        Text("Cancel")
+                    }
+                }
+            }
+        } else {
+            item {
+                OutlinedButton(onClick = { inviting = true }, modifier = Modifier.fillMaxWidth()) {
+                    Text("Invite a colleague", color = AdminBlue)
+                }
+            }
+            if (users == null && loading) item { CircularProgressIndicator() }
+            else if (users.isNullOrEmpty()) item { MutedText("No association users yet.") }
+            items(users.orEmpty()) { user ->
+                AdminCard {
+                    Text(user.name.ifBlank { user.email }, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = AdminInk)
+                    MutedText(listOfNotNull(user.email.takeIf { it.isNotBlank() }, user.phone.takeIf { it.isNotBlank() }).joinToString(" · "))
+                    MutedText(user.canDo.ifBlank { user.role })
+                    StatusChip(
+                        user.status.ifBlank { user.access },
+                        when (user.status) {
+                            "ACTIVE" -> ChipKind.OK
+                            "INVITED" -> ChipKind.WAIT
+                            "SUSPENDED", "EXPIRED" -> ChipKind.NEUTRAL
+                            else -> ChipKind.NEUTRAL
+                        },
+                    )
+                    if (!user.you && user.status != "INVITED" && user.userId.isNotBlank()) {
+                        Text("Access level", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = AdminInk)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            accessOptions.forEach { option ->
+                                FilterChip(
+                                    selected = user.access == option,
+                                    onClick = {
+                                        if (user.access != option) {
+                                            performAction("Access updated.") {
+                                                api.changeAssociationUserAccess(user.userId, option)
+                                            }
+                                        }
+                                    },
+                                    label = { Text(option.replace('_', ' ').lowercase().replaceFirstChar { it.uppercase() }) },
+                                    enabled = !busy,
+                                )
+                            }
+                        }
+                        OutlinedButton(onClick = { removeUserId = user.userId }, enabled = !busy) {
+                            Text("Remove access", color = Color(0xFFB91C1C))
+                        }
+                        if (removeUserId == user.userId) {
+                            Text("Remove this person's access to the association?", fontSize = 13.sp, color = AdminInk)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                TextButton(
+                                    onClick = {
+                                        performAction("Access removed.") { api.removeAssociationUser(user.userId) }
+                                        removeUserId = null
+                                    },
+                                    enabled = !busy,
+                                ) { Text("Confirm") }
+                                TextButton(onClick = { removeUserId = null }, enabled = !busy) { Text("Cancel") }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        item { RefreshButton(loading || busy) { refresh++ } }
     }
 }
 
@@ -831,6 +1437,40 @@ private fun MoreScreen(me: AuthMeDto, onSignOut: () -> Unit, onOpenPage: (String
                 AdminCard(onClick = { onOpenPage("administrators") }) {
                     Text("Administrators", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = AdminInk)
                     MutedText("Every administrator and their roles; suspend or reactivate.")
+                }
+            }
+        }
+        if (me.adminRole == "ASSOCIATION_ADMIN") {
+            item {
+                AdminCard(onClick = { onOpenPage("notifications") }) {
+                    Text("Notifications", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = AdminInk)
+                    MutedText("Read alerts and updates for your account.")
+                }
+            }
+            item {
+                AdminCard(onClick = { onOpenPage("vet-requests") }) {
+                    Text("Veterinary requests", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = AdminInk)
+                    MutedText("Review member requests and assign an eligible vet.")
+                }
+            }
+            item {
+                AdminCard(onClick = { onOpenPage("trainings") }) {
+                    Text("Extension & trainings", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = AdminInk)
+                    MutedText("Schedule training sessions and review registrations.")
+                }
+            }
+            item {
+                AdminCard(onClick = { onOpenPage("communication") }) {
+                    Text("Communication", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = AdminInk)
+                    MutedText("Send messages to selected association member groups.")
+                }
+            }
+        }
+        if (me.adminRole == "ASSOCIATION_ADMIN" && me.access == "ADMIN") {
+            item {
+                AdminCard(onClick = { onOpenPage("association-users") }) {
+                    Text("Association users & roles", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = AdminInk)
+                    MutedText("Invite colleagues and manage their access to association records.")
                 }
             }
         }

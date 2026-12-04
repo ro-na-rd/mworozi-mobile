@@ -49,6 +49,7 @@ import rw.mworozi.mobile.net.AdministratorDto
 import rw.mworozi.mobile.net.AuthMeDto
 import rw.mworozi.mobile.net.InvitationDto
 import rw.mworozi.mobile.net.MemberDetailDto
+import rw.mworozi.mobile.net.OperationalChangeDto
 import rw.mworozi.mobile.net.MworoziHttpApi
 
 /** The server's reason, as the web shows it ("message": "…" or ["…"]), else [fallback]. */
@@ -68,22 +69,30 @@ fun MemberReviewScreen(
     api: MworoziHttpApi,
     reference: String,
     canDecide: Boolean,
+    canManageMembers: Boolean,
     onBack: () -> Unit,
     onDecided: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     var member by remember(reference) { mutableStateOf<MemberDetailDto?>(null) }
+    var operationalStatus by remember(reference) { mutableStateOf<String?>(null) }
     var loading by remember(reference) { mutableStateOf(true) }
     var message by remember(reference) { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var rejecting by remember { mutableStateOf(false) }
     var note by remember { mutableStateOf("") }
+    var operationalTarget by remember(reference) { mutableStateOf<String?>(null) }
+    var operationalReason by remember(reference) { mutableStateOf("") }
     var refresh by remember { mutableStateOf(0) }
 
     LaunchedEffect(reference, refresh) {
         loading = true
         try {
-            member = api.adminMember(reference)
+            val detail = api.adminMember(reference)
+            member = detail
+            operationalStatus = if (canManageMembers && detail.status == "APPROVED") {
+                api.adminMemberRecords(reference).account?.operational ?: detail.operational
+            } else detail.operational
             message = null
         } catch (e: ResponseException) {
             message = reasonOf(e, t("This registration could not be opened."))
@@ -112,6 +121,30 @@ fun MemberReviewScreen(
         }
     }
 
+    fun changeOperational(status: String) {
+        busy = true
+        message = null
+        scope.launch {
+            try {
+                api.changeMemberOperational(
+                    reference,
+                    OperationalChangeDto(status = status, reason = operationalReason.trim().takeIf { it.isNotEmpty() }),
+                )
+                operationalTarget = null
+                operationalReason = ""
+                val detail = api.adminMember(reference)
+                member = detail
+                operationalStatus = api.adminMemberRecords(reference).account?.operational ?: detail.operational
+                message = "✓ " + t("Member status updated.")
+            } catch (e: ResponseException) {
+                message = reasonOf(e, t("That did not work. Try again."))
+            } catch (e: IOException) {
+                message = t("Connect to the internet to update this member.")
+            }
+            busy = false
+        }
+    }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize().background(Color(0xFFFAFAFA)),
         contentPadding = PaddingValues(16.dp),
@@ -135,6 +168,55 @@ fun MemberReviewScreen(
                     DashBadge(statusWord(m.status), if (m.status == "APPROVED") DashTone.OK else if (m.status == "REJECTED") DashTone.WARN else DashTone.PLAIN)
                     m.approver?.let { DashMuted(t("Approved by") + ": $it") }
                     m.decisionNote?.takeIf { it.isNotBlank() }?.let { DashMuted(t("Note") + ": $it") }
+                }
+            }
+            if (m.status == "APPROVED" && canManageMembers) {
+                item {
+                    val operational = operationalStatus ?: m.operational ?: "ACTIVE"
+                    DashPanel(t("Association membership")) {
+                        DashBadge(
+                            statusWord(operational),
+                            if (operational == "ACTIVE") DashTone.OK else if (operational == "SUSPENDED") DashTone.WARN else DashTone.PLAIN,
+                        )
+                        if (operationalTarget == null) {
+                            when (operational) {
+                                "ACTIVE" -> ActionButton(t("Suspend member"), primary = false, enabled = !busy) {
+                                    operationalTarget = "SUSPENDED"
+                                }
+                                "SUSPENDED" -> ActionButton(t("Reactivate member"), primary = true, enabled = !busy) {
+                                    operationalTarget = "ACTIVE"
+                                }
+                            }
+                            if (operational != "REMOVED") {
+                                ActionButton(t("Remove member"), primary = false, enabled = !busy) {
+                                    operationalTarget = "REMOVED"
+                                }
+                            }
+                        } else {
+                            val target = operationalTarget!!
+                            Text(
+                                when (target) {
+                                    "SUSPENDED" -> t("Give a reason for suspending this member.")
+                                    "REMOVED" -> t("Remove this member from the association?")
+                                    else -> t("Reactivate this member?")
+                                },
+                                fontSize = 13.sp,
+                                color = D3Ink,
+                            )
+                            if (target == "SUSPENDED") {
+                                Field(operationalReason, t("Reason")) { operationalReason = it }
+                            }
+                            ActionButton(
+                                if (busy) t("Saving…") else t("Confirm"),
+                                primary = true,
+                                enabled = !busy && (target != "SUSPENDED" || operationalReason.isNotBlank()),
+                            ) { changeOperational(target) }
+                            ActionButton(t("Cancel"), primary = false, enabled = !busy) {
+                                operationalTarget = null
+                                operationalReason = ""
+                            }
+                        }
+                    }
                 }
             }
             item {

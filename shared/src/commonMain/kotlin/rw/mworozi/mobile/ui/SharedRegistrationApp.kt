@@ -27,9 +27,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.OutlinedTextField
 import rw.mworozi.mobile.i18n.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -46,6 +48,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.ktor.client.plugins.ResponseException
@@ -56,12 +59,20 @@ import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.put
 import rw.mworozi.mobile.data.KeyValueStore
 import rw.mworozi.mobile.data.OfflineFarmQueue
 import rw.mworozi.mobile.data.OfflineRegistrationQueue
 import rw.mworozi.mobile.data.QueuedRegistrationItem
+import rw.mworozi.mobile.data.RegistrationDraftRepository
 import rw.mworozi.mobile.data.RegistrationOutboxSync
 import rw.mworozi.mobile.data.RegistrationQueueStatus
 import rw.mworozi.mobile.data.cached
@@ -282,8 +293,15 @@ fun SharedRegistrationApp(
     var notice by remember { mutableStateOf<String?>(null) }
     var problems by remember { mutableStateOf<List<String>>(emptyList()) }
     var submitted by remember { mutableStateOf<SubmittedSummary?>(null) }
+    var savingDraft by remember { mutableStateOf(false) }
+    var draftAccessOpen by remember { mutableStateOf(false) }
+    var draftEmail by remember { mutableStateOf("") }
+    var draftPassword by remember { mutableStateOf("") }
+    var draftAccessBusy by remember { mutableStateOf(false) }
+    var draftAccessError by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val outboxSync = remember { RegistrationOutboxSync(registrations, api, json) }
+    val draftRepository = remember { RegistrationDraftRepository(api, json) }
 
     suspend fun refreshOutbox() {
         queued = registrations.all()
@@ -374,6 +392,89 @@ fun SharedRegistrationApp(
                 notice = e.message ?: "Could not send the saved registrations."
             } finally {
                 busy = false
+            }
+        }
+    }
+
+    fun saveDraft() {
+        val f = form
+        val email = f.email.trim()
+        val password = f.password
+        if (email.isBlank() || password.isBlank()) {
+            notice = "To save for later, enter your email on About you and choose a password on the last step."
+            return
+        }
+        scope.launch {
+            savingDraft = true
+            notice = null
+            try {
+                draftRepository.save(sharedDraftData(f), email, password)
+                notice = "Saved. Finish it later from this phone or mworozi.rw with the same email and password."
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: ResponseException) {
+                notice = "The server did not save this registration (error ${e.response.status.value}). Try again."
+            } catch (e: IOException) {
+                notice = "No connection. Save this registration again when the phone is online."
+            } catch (e: Exception) {
+                notice = "Could not save this registration: ${e.message ?: "try again"}"
+            } finally {
+                savingDraft = false
+            }
+        }
+    }
+
+    fun continueDraft() {
+        if (draftEmail.isBlank() || draftPassword.isBlank()) {
+            draftAccessError = "Enter the email and password you saved with."
+            return
+        }
+        scope.launch {
+            draftAccessBusy = true
+            draftAccessError = null
+            try {
+                val data = draftRepository.open(draftEmail, draftPassword)
+                if (data == null) {
+                    draftAccessError = "No saved registration was found."
+                    return@launch
+                }
+                var availableCategories = categories
+                if (availableCategories.isEmpty()) {
+                    availableCategories = cached(
+                        key = "reference.categories",
+                        serializer = ListSerializer(CategoryDto.serializer()),
+                        store = store,
+                        json = json,
+                    ) { api.categories() }.value
+                    categories = availableCategories
+                }
+                val restored = restoreSharedDraft(data, availableCategories)
+                form = restored
+                val category = restored.category
+                val role = restored.role
+                if (category != null && role != null) {
+                    loadQuestions(restored, category, role)
+                }
+                if (restored.isMember == true) loadAssociations(restored)
+                submitted = null
+                problems = emptyList()
+                notice = "Opened your saved registration."
+                draftAccessOpen = false
+                draftEmail = ""
+                draftPassword = ""
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: ResponseException) {
+                draftAccessError = when (e.response.status.value) {
+                    400, 401, 404 -> "No saved registration matches this email and password."
+                    else -> "The server could not open this registration (error ${e.response.status.value}). Try again."
+                }
+            } catch (e: IOException) {
+                draftAccessError = "No connection. Open the saved registration when the phone is online."
+            } catch (e: Exception) {
+                draftAccessError = "Could not open this registration: ${e.message ?: "try again"}"
+            } finally {
+                draftAccessBusy = false
             }
         }
     }
@@ -539,7 +640,17 @@ fun SharedRegistrationApp(
     // measured with an endless height, which crashes the app on iOS.
     if (showManagement) {
         MworoziTheme {
-            SharedFarmerManagement(api, store, farmQueue) { showManagement = false }
+            SharedFarmerManagement(
+                api = api,
+                store = store,
+                farmQueue = farmQueue,
+                onBack = { showManagement = false },
+                onContinueDraft = {
+                    showManagement = false
+                    draftAccessOpen = true
+                    draftAccessError = null
+                },
+            )
         }
         return
     }
@@ -572,6 +683,7 @@ fun SharedRegistrationApp(
                     problems = problems,
                     notice = notice,
                     busy = busy,
+                    draftSaving = savingDraft,
                     categories = categories,
                     loadingCategories = loadingCategories,
                     categoryError = categoryError,
@@ -584,10 +696,26 @@ fun SharedRegistrationApp(
                     onLoadQuestions = ::loadQuestions,
                     onLoadAssociations = ::loadAssociations,
                     onSendNow = ::sendNow,
+                    onSaveDraft = ::saveDraft,
                     onProblems = { problems = it },
                     onSubmit = ::submit,
                 )
             }
+        }
+        if (draftAccessOpen) {
+            ContinueDraftDialog(
+                email = draftEmail,
+                onEmail = { draftEmail = it },
+                password = draftPassword,
+                onPassword = { draftPassword = it },
+                busy = draftAccessBusy,
+                error = draftAccessError,
+                onContinue = ::continueDraft,
+                onDismiss = {
+                    draftAccessOpen = false
+                    draftAccessError = null
+                },
+            )
         }
     }
 }
@@ -599,6 +727,7 @@ private fun ColumnScope.RegistrationSteps(
     problems: List<String>,
     notice: String?,
     busy: Boolean,
+    draftSaving: Boolean,
     categories: List<CategoryDto>,
     loadingCategories: Boolean,
     categoryError: String?,
@@ -611,6 +740,7 @@ private fun ColumnScope.RegistrationSteps(
     onLoadQuestions: (RegistrationForm, CategoryDto, RoleDto) -> Unit,
     onLoadAssociations: (RegistrationForm) -> Unit,
     onSendNow: () -> Unit,
+    onSaveDraft: () -> Unit,
     onProblems: (List<String>) -> Unit,
     onSubmit: () -> Unit,
 ) {
@@ -697,7 +827,7 @@ private fun ColumnScope.RegistrationSteps(
     RegBottomBar(
         first = f.step == RegistrationStep.ROLE,
         last = f.step == RegistrationStep.REVIEW,
-        busy = busy,
+        busy = busy || draftSaving,
         onBack = {
             onProblems(emptyList())
             RegistrationStep.entries.getOrNull(f.step.ordinal - 1)?.let { f.step = it }
@@ -715,6 +845,7 @@ private fun ColumnScope.RegistrationSteps(
                 }
             }
         },
+        onSaveLater = onSaveDraft,
     )
 }
 
@@ -1627,4 +1758,246 @@ private fun buildAnswers(questions: List<QuestionDto>, answers: Map<String, Stri
     val elements = answerElements(questions, answers)
     val asked = questions.filter { RegistrationValidation.isAsked(it, elements) }.map { it.key }.toSet()
     return JsonObject(elements.filterKeys { it in asked })
+}
+
+private fun sharedDraftData(form: RegistrationForm): JsonObject = buildJsonObject {
+    put(
+        "values",
+        buildJsonObject {
+            put("category", form.category?.code)
+            put("actor", form.role?.code)
+            put(
+                "about",
+                buildJsonObject {
+                    put("member", form.isMember?.let { if (it) "Yes" else "No" })
+                    put("association", if (form.associationNotListed) "" else form.association)
+                    put("otherAssociation", if (form.associationNotListed) form.otherAssociation else "")
+                    put("memberId", form.memberId)
+                    put("rdb", form.rdbRegistered?.let { if (it) "Yes" else "No" })
+                    put("tin", form.tin)
+                    put("nationalId", form.nationalId)
+                    put("lastName", form.lastName)
+                    put("firstName", form.firstName)
+                    put(
+                        "gender",
+                        when (form.gender) {
+                            "FEMALE" -> "Female"
+                            "MALE" -> "Male"
+                            else -> null
+                        },
+                    )
+                    put("dateOfBirth", form.dateOfBirth)
+                    put("education", form.educationLevel)
+                    put("disability", form.hasDisability?.let { if (it) "Yes" else "No" })
+                    put("phone", form.phone)
+                    put("email", form.email)
+                },
+            )
+            put(
+                "farms",
+                buildJsonArray {
+                    form.sites.forEach { site ->
+                        add(
+                            buildJsonObject {
+                                put("name", site.name)
+                                put("province", site.areas["PROVINCE"]?.name.orEmpty())
+                                put("district", site.areas["DISTRICT"]?.name.orEmpty())
+                                put("sector", site.areas["SECTOR"]?.name.orEmpty())
+                                put("cell", site.areas["CELL"]?.name.orEmpty())
+                                put("village", site.village?.name.orEmpty())
+                                put(
+                                    "areaIds",
+                                    buildJsonObject {
+                                        LEVELS.forEach { level ->
+                                            val id = site.areas[level]?.id
+                                            put(level.lowercase(), id?.let { JsonPrimitive(it) } ?: JsonNull)
+                                        }
+                                    },
+                                )
+                                put(
+                                    "lat",
+                                    site.latitude.toDoubleOrNull()?.let { JsonPrimitive(it) } ?: JsonNull,
+                                )
+                                put(
+                                    "lng",
+                                    site.longitude.toDoubleOrNull()?.let { JsonPrimitive(it) } ?: JsonNull,
+                                )
+                                put("upi", site.upi)
+                                put("pinned", site.latitude.toDoubleOrNull() != null && site.longitude.toDoubleOrNull() != null)
+                                put("answers", JsonObject(answerElements(form.questions, site.answers)))
+                            },
+                        )
+                    }
+                },
+            )
+            put(
+                "helpers",
+                buildJsonArray {
+                    form.helpers.forEach { helper ->
+                        add(
+                            buildJsonObject {
+                                put("name", helper.name)
+                                put("phone", helper.phone)
+                                put("email", helper.email)
+                                put("relationship", helper.relationship)
+                                put("access", helper.access)
+                                put("sites", buildJsonArray { helper.sites.sorted().forEach { add(JsonPrimitive(it)) } })
+                            },
+                        )
+                    }
+                },
+            )
+            put("account", buildJsonObject { put("password", ""); put("confirm", "") })
+            put("declaration", form.declaration)
+        },
+    )
+    put(
+        "flow",
+        buildJsonObject {
+            put(
+                "step",
+                when (form.step) {
+                    RegistrationStep.ROLE -> "role"
+                    RegistrationStep.ABOUT -> "about"
+                    RegistrationStep.SITES -> "farms"
+                    RegistrationStep.REVIEW -> "review"
+                },
+            )
+            put("maxStepIndex", form.step.ordinal)
+        },
+    )
+}
+
+private fun restoreSharedDraft(data: JsonObject, categories: List<CategoryDto>): RegistrationForm {
+    val values = data["values"] as? JsonObject ?: JsonObject(emptyMap())
+    val about = values["about"] as? JsonObject ?: JsonObject(emptyMap())
+    val categoryCode = values.draftText("category")
+    val roleCode = values.draftText("actor")
+    val category = categories.firstOrNull { it.code == categoryCode }
+    val form = RegistrationForm()
+    form.category = category
+    form.role = category?.roles.orEmpty().firstOrNull { it.code == roleCode }
+    form.step = when ((data["flow"] as? JsonObject)?.draftText("step")) {
+        "about" -> RegistrationStep.ABOUT
+        "farms" -> RegistrationStep.SITES
+        "review" -> RegistrationStep.REVIEW
+        else -> RegistrationStep.ROLE
+    }
+    form.isMember = about.draftText("member")?.let { it == "Yes" }
+    form.association = about.draftText("association").orEmpty()
+    form.otherAssociation = about.draftText("otherAssociation").orEmpty()
+    form.associationNotListed = form.otherAssociation.isNotBlank()
+    form.memberId = about.draftText("memberId").orEmpty()
+    form.rdbRegistered = about.draftText("rdb")?.let { it == "Yes" }
+    form.tin = about.draftText("tin").orEmpty()
+    form.nationalId = about.draftText("nationalId").orEmpty()
+    form.lastName = about.draftText("lastName").orEmpty()
+    form.firstName = about.draftText("firstName").orEmpty()
+    form.gender = when (about.draftText("gender")) {
+        "Female" -> "FEMALE"
+        "Male" -> "MALE"
+        else -> null
+    }
+    form.dateOfBirth = about.draftText("dateOfBirth").orEmpty()
+    form.educationLevel = about.draftText("education").orEmpty()
+    form.hasDisability = about.draftText("disability")?.let { it == "Yes" }
+    form.phone = about.draftText("phone").orEmpty()
+    form.email = about.draftText("email").orEmpty()
+    form.password = ""
+    form.passwordAgain = ""
+
+    val farms = values["farms"] as? JsonArray ?: JsonArray(emptyList())
+    form.sites = farms.map { element ->
+        val farm = element as? JsonObject ?: JsonObject(emptyMap())
+        val areaIds = farm["areaIds"] as? JsonObject ?: JsonObject(emptyMap())
+        val areas = LEVELS.mapNotNull { level ->
+            val id = (areaIds[level.lowercase()] as? JsonPrimitive)?.intOrNull ?: return@mapNotNull null
+            val name = farm.draftText(level.lowercase()).orEmpty()
+            if (name.isBlank()) return@mapNotNull null
+            level to AdminAreaDto(id = id, name = name, level = level)
+        }.toMap()
+        val answers = (farm["answers"] as? JsonObject).orEmpty().mapValues { (_, value) -> value.draftAnswerText() }
+        SiteDraft(
+            id = newIdentifier(),
+            name = farm.draftText("name").orEmpty(),
+            areas = areas,
+            latitude = farm.draftText("lat").orEmpty(),
+            longitude = farm.draftText("lng").orEmpty(),
+            upi = farm.draftText("upi").orEmpty(),
+            answers = answers,
+        )
+    }.ifEmpty { listOf(SiteDraft(newIdentifier())) }
+
+    val helpers = values["helpers"] as? JsonArray ?: JsonArray(emptyList())
+    form.helpers = helpers.map { element ->
+        val helper = element as? JsonObject ?: JsonObject(emptyMap())
+        HelperDraft(
+            id = newIdentifier(),
+            name = helper.draftText("name").orEmpty(),
+            phone = helper.draftText("phone").orEmpty(),
+            email = helper.draftText("email").orEmpty(),
+            relationship = helper.draftText("relationship") ?: "HIRED_HELPER",
+            access = helper.draftText("access").orEmpty(),
+            sites = (helper["sites"] as? JsonArray).orEmpty().mapNotNull {
+                (it as? JsonPrimitive)?.intOrNull
+            }.toSet(),
+        )
+    }
+    form.declaration = (values["declaration"] as? JsonPrimitive)?.booleanOrNull ?: false
+    return form
+}
+
+private fun JsonObject.draftText(key: String): String? =
+    (this[key] as? JsonPrimitive)?.contentOrNull
+
+private fun JsonElement.draftAnswerText(): String = when (this) {
+    is JsonArray -> joinToString(",") { (it as? JsonPrimitive)?.contentOrNull.orEmpty() }
+    is JsonPrimitive -> contentOrNull.orEmpty()
+    else -> ""
+}
+
+@Composable
+private fun ContinueDraftDialog(
+    email: String,
+    onEmail: (String) -> Unit,
+    password: String,
+    onPassword: (String) -> Unit,
+    busy: Boolean,
+    error: String?,
+    onContinue: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        title = { Text("Continue a saved registration") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Enter the email and password you used when you saved it.")
+                OutlinedTextField(
+                    value = email,
+                    onValueChange = onEmail,
+                    label = { Text("Email") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = onPassword,
+                    label = { Text("Password") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                error?.let { Text(it, color = Color(0xFFDC2626)) }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onContinue, enabled = !busy) {
+                Text(if (busy) "Opening…" else "Continue")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, enabled = !busy) { Text("Cancel") }
+        },
+    )
 }
