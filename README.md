@@ -15,7 +15,8 @@ member operational status changes, association-user access management, vet-reque
 participant registration, attendance and cancellation, member communications, notification reading, extension
 material sharing, existing-vet onboarding and provider access controls. Android association
 administrators now enter the shared management UI after sign-in. The shared UI also supports report-run history and
-report generation; the iOS app target uses this same Kotlin UI and shared offline queues. Other association-portal
+report generation. Association GIS location rows validate coordinates and open the selected site in OpenStreetMap
+on both platforms. The iOS app target uses this same Kotlin UI and shared offline queues. Other association-portal
 prototype modules are not yet fully implemented in mobile.
 
 **iPhone support is still in progress, not yet validated for release.** This repository includes an iOS app

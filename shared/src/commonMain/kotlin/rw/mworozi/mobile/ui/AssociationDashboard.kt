@@ -33,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -381,6 +382,8 @@ private fun FarmRow(f: AssociationFarmDto) {
 
 @Composable
 private fun PlaceRow(l: AssociationLocationDto, category: String?) {
+    val uriHandler = LocalUriHandler.current
+    val hasCoordinates = l.hasCoordinates()
     Row(
         Modifier.fillMaxWidth().border(BorderStroke(1.dp, D3Line), RoundedCornerShape(8.dp)).padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -399,9 +402,17 @@ private fun PlaceRow(l: AssociationLocationDto, category: String?) {
                 listOfNotNull(
                     if (farm) t(farmLabel(category)) else l.roleTitle,
                     l.district,
-                    "${decimal4(l.latitude)}, ${decimal4(l.longitude)}",
+                    if (hasCoordinates) "${decimal4(l.latitude)}, ${decimal4(l.longitude)}" else null,
                 ).filter { it.isNotBlank() }.joinToString(" · "),
             )
+            if (hasCoordinates) {
+                DashLink(t("Open map")) {
+                    uriHandler.openUri(
+                        "https://www.openstreetmap.org/?mlat=${l.latitude}&mlon=${l.longitude}" +
+                            "#map=16/${l.latitude}/${l.longitude}",
+                    )
+                }
+            }
         }
         when (l.status) {
             "SUSPENDED" -> DashBadge(t("Suspended"), DashTone.WARN)
@@ -410,6 +421,11 @@ private fun PlaceRow(l: AssociationLocationDto, category: String?) {
         }
     }
 }
+
+internal fun AssociationLocationDto.hasCoordinates(): Boolean =
+    latitude in -90.0..90.0 &&
+        longitude in -180.0..180.0 &&
+        (latitude != 0.0 || longitude != 0.0)
 
 /** How many member sites each district has, as bars: a phone-sized view of the map's spread. */
 @Composable

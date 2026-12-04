@@ -269,6 +269,7 @@ internal object RwTable {
     private fun part1(m: HashMap<String, String>) {
         m["On track"] = "Bigenda neza"
         m["On your membership card, if you have one."] = "Iri ku ikarita yawe y'ubunyamuryango, niba uyifite."
+        m["Open map"] = "Fungura ikarita"
         m["Other"] = "Ibindi"
         m["Overdue"] = "Byarengeje igihe"
         m["Password"] = "Ijambo ry'ibanga"
