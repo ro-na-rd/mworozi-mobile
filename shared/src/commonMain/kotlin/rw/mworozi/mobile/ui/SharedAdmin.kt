@@ -333,6 +333,7 @@ internal fun SharedAdminHome(
                 else -> when (openPage) {
                     "invitations" -> InvitationsPage(context, me) { openPage = null }
                     "administrators" -> AdministratorsScreen(context.api) { openPage = null }
+                    "cooperatives" -> AssociationCooperativesPage(context.api) { openPage = null }
                     "association-users" -> AssociationUsersScreen(context.api) { openPage = null }
                     "vet-requests" -> AssociationVetRequestsPage(
                         api = context.api,
@@ -347,6 +348,15 @@ internal fun SharedAdminHome(
                     "communication" -> AssociationCommunicationPage(
                         api = context.api,
                         canManage = me.access != "VIEWER",
+                        onBack = { openPage = null },
+                    )
+                    "member-import" -> AssociationMemberImportPage(
+                        api = context.api,
+                        onBack = { openPage = null },
+                    )
+                    "association-settings" -> AssociationSettingsPage(
+                        api = context.api,
+                        canManage = me.access == "ADMIN",
                         onBack = { openPage = null },
                     )
                     "services" -> AssociationServicesPage(
@@ -1446,6 +1456,12 @@ private fun MoreScreen(me: AuthMeDto, onSignOut: () -> Unit, onOpenPage: (String
         }
         if (me.adminRole == "SYSTEM_ADMIN") {
             item {
+                AdminCard(onClick = { onOpenPage("cooperatives") }) {
+                    Text("Associations & cooperatives", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = AdminInk)
+                    MutedText("Add, edit, turn off or remove associations, unions and cooperatives.")
+                }
+            }
+            item {
                 AdminCard(onClick = { onOpenPage("administrators") }) {
                     Text("Administrators", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = AdminInk)
                     MutedText("Every administrator and their roles; suspend or reactivate.")
@@ -1453,6 +1469,14 @@ private fun MoreScreen(me: AuthMeDto, onSignOut: () -> Unit, onOpenPage: (String
             }
         }
         if (me.adminRole == "ASSOCIATION_ADMIN") {
+            if (me.access != "VIEWER") {
+                item {
+                    AdminCard(onClick = { onOpenPage("member-import") }) {
+                        Text("Import members", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = AdminInk)
+                        MutedText("Download, check and import an Excel member list.")
+                    }
+                }
+            }
             item {
                 AdminCard(onClick = { onOpenPage("reports") }) {
                     Text("Reports & analytics", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = AdminInk)
@@ -1487,6 +1511,14 @@ private fun MoreScreen(me: AuthMeDto, onSignOut: () -> Unit, onOpenPage: (String
                 AdminCard(onClick = { onOpenPage("communication") }) {
                     Text("Communication", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = AdminInk)
                     MutedText("Send messages to selected association member groups.")
+                }
+            }
+        }
+        if (me.adminRole == "ASSOCIATION_ADMIN" && me.access == "ADMIN") {
+            item {
+                AdminCard(onClick = { onOpenPage("association-settings") }) {
+                    Text("Association settings", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = AdminInk)
+                    MutedText("Manage association lists and production rules.")
                 }
             }
         }

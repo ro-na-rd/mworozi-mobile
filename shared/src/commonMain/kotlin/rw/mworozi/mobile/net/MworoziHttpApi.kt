@@ -10,9 +10,13 @@ import io.ktor.client.request.patch
 import io.ktor.client.request.post
 import io.ktor.client.request.put
 import io.ktor.client.request.setBody
+import io.ktor.client.request.forms.formData
+import io.ktor.client.request.forms.submitFormWithBinaryData
 import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
+import io.ktor.http.Headers
+import io.ktor.http.HttpHeaders
 import io.ktor.http.contentType
 import io.ktor.http.encodeURLPath
 import io.ktor.serialization.kotlinx.json.json
@@ -251,6 +255,30 @@ class MworoziHttpApi(
             setBody(body)
         }.body()
 
+    suspend fun associationMemberImportTemplate(): ByteArray =
+        client.get(endpoint("admin/association/import/template")).body()
+
+    suspend fun associationMemberImportCheck(fileName: String, bytes: ByteArray): AssociationImportCheckDto =
+        client.submitFormWithBinaryData(
+            url = endpoint("admin/association/import/check"),
+            formData = excelFileForm(fileName, bytes),
+        ).body()
+
+    suspend fun importAssociationMembers(
+        fileName: String,
+        bytes: ByteArray,
+        consent: Boolean,
+    ): ImportResultDto =
+        client.submitFormWithBinaryData(
+            url = endpoint("admin/association/import"),
+            formData = excelFileForm(fileName, bytes),
+        ) {
+            parameter("consent", consent)
+        }.body()
+
+    suspend fun recentAssociationMemberImports(): List<AssociationRecentImportDto> =
+        client.get(endpoint("admin/association/import/recent")).body()
+
     suspend fun invitations(): List<InvitationDto> = client.get(endpoint("admin/invitations")).body()
 
     /**
@@ -287,6 +315,22 @@ class MworoziHttpApi(
 
     suspend fun adminAssociations(): List<AdminAssociationRowDto> =
         client.get(endpoint("admin/associations")).body()
+
+    suspend fun addAdminAssociation(body: AddAdminAssociationDto): AdminAssociationRowDto =
+        client.post(endpoint("admin/associations")) {
+            contentType(ContentType.Application.Json)
+            setBody(body)
+        }.body()
+
+    suspend fun updateAdminAssociation(code: String, body: UpdateAdminAssociationDto): AdminAssociationRowDto =
+        client.patch(endpoint("admin/associations/${code.encodeURLPath()}")) {
+            contentType(ContentType.Application.Json)
+            setBody(body)
+        }.body()
+
+    suspend fun deleteAdminAssociation(code: String) {
+        client.delete(endpoint("admin/associations/${code.encodeURLPath()}"))
+    }
 
     /**
      * An association's dashboard: the association in use (see [switchRole]). A system administrator names the
@@ -367,6 +411,27 @@ class MworoziHttpApi(
 
     suspend fun associationServices(): AssociationServicesDto =
         client.get(endpoint("admin/association/services")).body()
+
+    suspend fun associationServiceDispatch(requestId: String): AssociationServiceDispatchDto =
+        client.get(endpoint("admin/association/services/${requestId.encodeURLPath()}/vets")).body()
+
+    suspend fun sendAssociationServiceRequest(
+        requestId: String,
+        body: AssociationServiceSendDto,
+    ): AssociationServiceDispatchDto =
+        client.post(endpoint("admin/association/services/${requestId.encodeURLPath()}/send")) {
+            contentType(ContentType.Application.Json)
+            setBody(body)
+        }.body()
+
+    suspend fun assignAssociationServiceRequest(
+        requestId: String,
+        body: AssociationServiceAssignDto,
+    ): AssociationServiceDispatchDto =
+        client.post(endpoint("admin/association/services/${requestId.encodeURLPath()}/assign")) {
+            contentType(ContentType.Application.Json)
+            setBody(body)
+        }.body()
 
     suspend fun associationMaterials(): List<AssociationMaterialDto> =
         client.get(endpoint("admin/association/materials")).body()
@@ -462,6 +527,37 @@ class MworoziHttpApi(
     suspend fun associationUsers(): List<AssociationUserDto> =
         client.get(endpoint("admin/association/users")).body()
 
+    suspend fun associationSettings(): AssociationSettingsDto =
+        client.get(endpoint("admin/association/settings")).body()
+
+    suspend fun addAssociationSettingOption(
+        list: String,
+        body: NewAssociationSettingOptionDto,
+    ): AssociationSettingsDto =
+        client.post(endpoint("admin/association/settings/lists/${list.encodeURLPath()}")) {
+            contentType(ContentType.Application.Json)
+            setBody(body)
+        }.body()
+
+    suspend fun changeAssociationSettingOption(
+        list: String,
+        value: String,
+        body: ChangeAssociationSettingOptionDto,
+    ): AssociationSettingsDto =
+        client.patch(endpoint("admin/association/settings/lists/${list.encodeURLPath()}/${value.encodeURLPath()}")) {
+            contentType(ContentType.Application.Json)
+            setBody(body)
+        }.body()
+
+    suspend fun changeAssociationSettingRule(
+        name: String,
+        body: ChangeAssociationSettingRuleDto,
+    ): AssociationSettingsDto =
+        client.patch(endpoint("admin/association/settings/rules/${name.encodeURLPath()}")) {
+            contentType(ContentType.Application.Json)
+            setBody(body)
+        }.body()
+
     suspend fun inviteAssociationUser(body: NewAssociationUserDto) {
         client.post(endpoint("admin/association/users")) {
             contentType(ContentType.Application.Json)
@@ -497,6 +593,22 @@ class MworoziHttpApi(
     }
 
     private fun endpoint(path: String): String = apiBase + path
+
+    private fun excelFileForm(fileName: String, bytes: ByteArray) = formData {
+        val safeName = fileName.substringAfterLast('/').substringAfterLast('\\')
+            .replace("\"", "")
+            .replace("\r", "")
+            .replace("\n", "")
+            .ifBlank { "members.xlsx" }
+        append(
+            "file",
+            bytes,
+            Headers.build {
+                append(HttpHeaders.ContentDisposition, "filename=\"$safeName\"")
+                append(HttpHeaders.ContentType, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+            },
+        )
+    }
 
     private suspend fun HttpResponse.asTextResponse() =
         ApiTextResponse(status.value, bodyAsText())

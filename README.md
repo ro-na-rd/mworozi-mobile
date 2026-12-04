@@ -15,14 +15,21 @@ member operational status changes, association-user access management, vet-reque
 participant registration, attendance and cancellation, member communications, notification reading, extension
 material sharing, existing-vet onboarding and provider access controls. Android association
 administrators now enter the shared management UI after sign-in. The shared UI also supports report-run history and
-report generation. Association GIS location rows validate coordinates and open the selected site in OpenStreetMap
-on both platforms; beekeeper dashboards can look up a honey batch's trace. The iOS app target uses this same Kotlin
-UI and shared offline queues. Other association-portal prototype modules are not yet fully implemented in mobile.
+report generation. Association administrators can check and import Excel member lists, edit association lists and
+production rules, and send or assign service requests to eligible providers. The GIS panel filters valid member-site
+coordinates by district and opens selected sites in OpenStreetMap; beekeeper dashboards can look up a honey batch's
+trace. The iOS app target uses this same Kotlin UI and shared offline queues.
 
-**iPhone support is still in progress, not yet validated for release.** This repository includes an iOS app
-bootstrap and XcodeGen project specification, but an iOS build, install, sign-in, and end-to-end server workflow
-have not yet been verified. An Android APK cannot be installed on iPhone. Final iPhone validation and distribution
-require macOS and Xcode.
+System administrators can manage associations, unions and cooperatives using the backend's directory API: add, edit,
+turn off or delete records, with deletion offered only when there are no members or administrators. An audit-log
+screen remains blocked because the backend currently exposes no audit-log read API. The current backend service
+summary does include each request's `id`; the mobile dispatch flow uses it rather than guessing from the display code.
+Authenticated production end-to-end testing on physical iOS and Android devices still requires the association's
+test account and device sessions.
+
+**iPhone support is in progress, not validated for release.** The macOS CI workflow builds and smoke-tests the iOS
+simulator app and uploads it to Revyl; this does not verify authenticated production writes or TestFlight/App Store
+distribution. Final iPhone validation and distribution require macOS and Xcode.
 
 The shared registration flow saves submissions locally and syncs when online or when the user requests a sync.
 It can also save a server-backed draft to finish later and reopen it with the same email and password; draft

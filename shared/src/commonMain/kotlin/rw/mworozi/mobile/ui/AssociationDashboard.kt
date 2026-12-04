@@ -91,6 +91,7 @@ fun AssociationDashboardScreen(
     var query by remember { mutableStateOf("") }
     var allFarms by remember { mutableStateOf(false) }
     var allPlaces by remember { mutableStateOf(false) }
+    var selectedDistrict by remember { mutableStateOf<String?>(null) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().background(Color(0xFFFAFAFA)),
@@ -167,17 +168,26 @@ fun AssociationDashboardScreen(
             }
 
             // GIS & mapping: the members' farms and businesses with a recorded location.
-            val places = d.locations.orEmpty()
+            val places = d.locations.orEmpty().filter { it.hasCoordinates() }
+            val districtPlaces = places.filter { place ->
+                selectedDistrict == null || gisDistrict(place) == selectedDistrict
+            }
             item {
                 DashPanel(t("GIS & mapping"), "${t(sectorName(d.category))} " + t("farms and businesses of members with a recorded location")) {
                     if (places.isEmpty()) {
-                        DashMuted(t("No member site has a recorded location yet."))
+                    DashMuted(t("No member site has valid map coordinates yet."))
                     } else {
-                        DashMuted("${dashCount(places.size)} " + t("records plotted"))
-                        DistrictBars(places)
-                        (if (allPlaces) places else places.take(5)).forEach { PlaceRow(it, d.category) }
-                        if (places.size > 5) {
-                            DashLink(if (allPlaces) t("Show fewer") else "${t("All")} ${dashCount(places.size)} " + t("locations")) {
+                        DashMuted("${dashCount(districtPlaces.size)} " + t("records plotted"))
+                        if (selectedDistrict != null) {
+                            DashLink(t("All districts")) { selectedDistrict = null }
+                        }
+                        DistrictBars(places, selectedDistrict) { district ->
+                            selectedDistrict = if (selectedDistrict == district) null else district
+                            allPlaces = false
+                        }
+                        (if (allPlaces) districtPlaces else districtPlaces.take(5)).forEach { PlaceRow(it, d.category) }
+                        if (districtPlaces.size > 5) {
+                            DashLink(if (allPlaces) t("Show fewer") else "${t("All")} ${dashCount(districtPlaces.size)} " + t("locations")) {
                                 allPlaces = !allPlaces
                             }
                         }
@@ -429,21 +439,43 @@ internal fun AssociationLocationDto.hasCoordinates(): Boolean =
 
 /** How many member sites each district has, as bars: a phone-sized view of the map's spread. */
 @Composable
-private fun DistrictBars(places: List<AssociationLocationDto>) {
-    val byDistrict = places.groupBy { it.district ?: "—" }.mapValues { it.value.size }.entries.sortedByDescending { it.value }.take(6)
+private fun DistrictBars(
+    places: List<AssociationLocationDto>,
+    selectedDistrict: String?,
+    onDistrictSelected: (String) -> Unit,
+) {
+    val byDistrict = places.groupBy(::gisDistrict).mapValues { it.value.size }.entries.sortedByDescending { it.value }.take(6)
     val max = byDistrict.maxOfOrNull { it.value }?.coerceAtLeast(1) ?: 1
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         byDistrict.forEach { (district, n) ->
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(district, fontSize = 12.sp, color = D3Ink, modifier = Modifier.width(96.dp), maxLines = 1)
+            Row(
+                modifier = Modifier.fillMaxWidth().clickable { onDistrictSelected(district) },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    district,
+                    fontSize = 12.sp,
+                    fontWeight = if (district == selectedDistrict) FontWeight.SemiBold else FontWeight.Normal,
+                    color = if (district == selectedDistrict) D3Navy else D3Ink,
+                    modifier = Modifier.width(96.dp),
+                    maxLines = 1,
+                )
                 Box(Modifier.weight(1f).height(8.dp).clip(RoundedCornerShape(4.dp)).background(D3Tile)) {
-                    Box(Modifier.fillMaxWidth(n.toFloat() / max).fillMaxHeight().clip(RoundedCornerShape(4.dp)).background(Color(0xFF068ECE)))
+                    Box(
+                        Modifier.fillMaxWidth(n.toFloat() / max).fillMaxHeight()
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(if (district == selectedDistrict) D3Navy else Color(0xFF068ECE)),
+                    )
                 }
                 Text(dashCount(n), fontSize = 12.sp, fontWeight = FontWeight.Medium, color = D3Ink)
             }
         }
     }
 }
+
+private fun gisDistrict(place: AssociationLocationDto): String =
+    place.district?.takeIf(String::isNotBlank) ?: "—"
 
 @Composable
 private fun AnchorRow(a: AnchorFarmerDto) {

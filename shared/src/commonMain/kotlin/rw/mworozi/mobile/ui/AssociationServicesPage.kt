@@ -39,6 +39,10 @@ import kotlinx.serialization.json.JsonObject
 import rw.mworozi.mobile.net.AssociationMaterialDto
 import rw.mworozi.mobile.net.AddExistingAssociationVetDto
 import rw.mworozi.mobile.net.AssociationAudienceDto
+import rw.mworozi.mobile.net.AssociationServiceAssignDto
+import rw.mworozi.mobile.net.AssociationServiceDispatchDto
+import rw.mworozi.mobile.net.AssociationServiceRequestDto
+import rw.mworozi.mobile.net.AssociationServiceSendDto
 import rw.mworozi.mobile.net.PauseAssociationVetDto
 import rw.mworozi.mobile.net.AssociationServicesDto
 import rw.mworozi.mobile.net.MworoziHttpApi
@@ -78,6 +82,13 @@ internal fun AssociationServicesPage(
     var sharingMaterialId by remember { mutableStateOf<String?>(null) }
     var shareMessage by remember { mutableStateOf<String?>(null) }
     var shareError by remember { mutableStateOf<String?>(null) }
+    var dispatchRequestId by remember { mutableStateOf<String?>(null) }
+    var dispatch by remember { mutableStateOf<AssociationServiceDispatchDto?>(null) }
+    var dispatchLoading by remember { mutableStateOf(false) }
+    var dispatchBusy by remember { mutableStateOf(false) }
+    var dispatchError by remember { mutableStateOf<String?>(null) }
+    var dispatchMessage by remember { mutableStateOf<String?>(null) }
+    var selectedProviderSiteIds by remember { mutableStateOf<Set<String>>(emptySet()) }
 
     fun refresh() {
         scope.launch {
@@ -184,6 +195,88 @@ internal fun AssociationServicesPage(
         }
     }
 
+    fun openServiceRequest(request: AssociationServiceRequestDto) {
+        if (dispatchRequestId == request.id) {
+            dispatchRequestId = null
+            dispatch = null
+            dispatchError = null
+            dispatchMessage = null
+            return
+        }
+        if (request.id.isBlank()) {
+            dispatchError = "This service request has no ID in the server response. Refresh the list before trying again."
+            return
+        }
+        dispatchRequestId = request.id
+        dispatch = null
+        dispatchLoading = true
+        dispatchError = null
+        dispatchMessage = null
+        scope.launch {
+            try {
+                val response = api.associationServiceDispatch(request.id)
+                dispatch = response
+                selectedProviderSiteIds = response.vets.filter { it.sent }.map { it.siteId }.toSet()
+            } catch (e: ResponseException) {
+                dispatchError = "Eligible providers could not be loaded (HTTP ${e.response.status.value})."
+            } catch (e: IOException) {
+                dispatchError = "No connection. Reconnect and load providers again."
+            } catch (e: SerializationException) {
+                dispatchError = "The server returned provider data the app could not read."
+            } finally {
+                dispatchLoading = false
+            }
+        }
+    }
+
+    fun updateServiceRequest(assign: Boolean) {
+        val requestId = dispatchRequestId ?: return
+        val selected = selectedProviderSiteIds.toList()
+        if (selected.isEmpty()) {
+            dispatchError = "Choose at least one eligible provider."
+            return
+        }
+        scope.launch {
+            dispatchBusy = true
+            dispatchError = null
+            dispatchMessage = null
+            try {
+                val updated = if (assign) {
+                    api.assignAssociationServiceRequest(
+                        requestId,
+                        AssociationServiceAssignDto(selected.first()),
+                    )
+                } else {
+                    api.sendAssociationServiceRequest(
+                        requestId,
+                        AssociationServiceSendDto(selected),
+                    )
+                }
+                dispatch = updated
+                selectedProviderSiteIds = updated.vets.filter { it.sent }.map { it.siteId }.toSet()
+                dispatchMessage = if (assign) "Provider assigned to the service request." else "Request sent to the selected providers."
+                try {
+                    services = api.associationServices()
+                    servicesError = null
+                } catch (e: ResponseException) {
+                    servicesError = "The provider action was saved, but the service list could not be refreshed (HTTP ${e.response.status.value})."
+                } catch (e: IOException) {
+                    servicesError = "The provider action was saved, but the service list could not be refreshed."
+                } catch (e: SerializationException) {
+                    servicesError = "The provider action was saved, but the updated service list could not be read."
+                }
+            } catch (e: ResponseException) {
+                dispatchError = "The service request could not be updated (HTTP ${e.response.status.value})."
+            } catch (e: IOException) {
+                dispatchError = "No connection. Refresh the service list before retrying."
+            } catch (e: SerializationException) {
+                dispatchError = "The server returned an unexpected dispatch response. Refresh the service list."
+            } finally {
+                dispatchBusy = false
+            }
+        }
+    }
+
     LaunchedEffect(api) { refresh() }
 
     LazyColumn(
@@ -215,6 +308,16 @@ internal fun AssociationServicesPage(
         }
         servicesError?.let { item { ErrorLine(it) { refresh() } } }
         services?.let { result ->
+            if (result.indicators.isNotEmpty()) {
+                item { Text("Service delivery", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = ServicesInk) }
+                items(result.indicators) { indicator ->
+                    val detail = listOfNotNull(
+                        indicator.pct?.let { "$it%" },
+                        indicator.detail?.takeIf(String::isNotBlank),
+                    ).joinToString(" · ")
+                    InfoCard(indicator.label, detail)
+                }
+            }
             if (result.kpis.isNotEmpty()) {
                 item { Text("Service delivery", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = ServicesInk) }
                 item {
@@ -407,22 +510,121 @@ internal fun AssociationServicesPage(
             }
             vetActionMessage?.let { item { Text(it, color = Color(0xFF087443), fontSize = 14.sp) } }
             vetActionError?.let { item { ErrorLine(it) { vetActionError = null } } }
+            dispatchError?.let { item { ErrorLine(it) { dispatchError = null } } }
             if (result.requests.isNotEmpty()) {
                 item { Text("Recent service requests", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = ServicesInk) }
                 items(result.requests) { request ->
-                    InfoCard(
-                        listOfNotNull(request.code.takeIf(String::isNotBlank), request.service, request.reason)
-                            .joinToString(" · ").ifBlank { "Service request" },
-                        listOfNotNull(
-                            request.owner,
-                            request.farm.takeIf(String::isNotBlank),
-                            request.district,
-                            request.status.takeIf(String::isNotBlank),
-                            request.provider,
-                            request.daysOpen?.let { "$it days open" },
-                            if (request.uncovered) "Uncovered" else null,
-                        ).joinToString(" · "),
-                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        InfoCard(
+                            listOfNotNull(
+                                request.code.takeIf(String::isNotBlank),
+                                request.service?.takeIf(String::isNotBlank) ?: request.category.takeIf(String::isNotBlank),
+                                request.reason?.takeIf(String::isNotBlank) ?: request.details?.takeIf(String::isNotBlank),
+                            ).joinToString(" · ").ifBlank { "Service request" },
+                            listOfNotNull(
+                                request.owner?.takeIf(String::isNotBlank) ?: request.member?.takeIf(String::isNotBlank),
+                                request.farm.takeIf(String::isNotBlank),
+                                request.sector,
+                                request.district,
+                                request.status.takeIf(String::isNotBlank) ?: request.state?.takeIf(String::isNotBlank),
+                                request.provider,
+                                request.on ?: request.submitted,
+                                request.preferredOn?.let { "Preferred $it" },
+                                request.urgency,
+                                request.daysOpen?.let { "$it days open" },
+                                if (request.uncovered) "Uncovered" else null,
+                            ).joinToString(" · "),
+                        )
+                        if (canManage) {
+                            if (request.id.isBlank()) {
+                                Text(
+                                    "Provider actions are unavailable because the server did not include this request's ID.",
+                                    fontSize = 12.sp,
+                                    color = Color(0xFFB91C1C),
+                                )
+                            } else {
+                                OutlinedButton(
+                                    onClick = { openServiceRequest(request) },
+                                    enabled = !dispatchBusy && !dispatchLoading,
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Text(
+                                        if (dispatchRequestId == request.id) "Close provider options" else "Send or assign provider",
+                                    )
+                                }
+                            }
+                        }
+                        if (dispatchRequestId == request.id) {
+                            when {
+                                dispatchLoading -> CircularProgressIndicator()
+                                dispatch != null -> {
+                                    Text("Select providers", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = ServicesInk)
+                                    if (dispatch!!.vets.isEmpty()) {
+                                        Text("No providers are available for this request.", fontSize = 13.sp, color = ServicesMuted)
+                                    } else {
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            dispatch!!.vets.forEach { vet ->
+                                                FilterChip(
+                                                    selected = vet.siteId in selectedProviderSiteIds,
+                                                    onClick = {
+                                                        selectedProviderSiteIds = if (vet.siteId in selectedProviderSiteIds) {
+                                                            selectedProviderSiteIds - vet.siteId
+                                                        } else {
+                                                            selectedProviderSiteIds + vet.siteId
+                                                        }
+                                                    },
+                                                    enabled = !dispatchBusy && !vet.ownFarm,
+                                                    label = {
+                                                        Text(
+                                                            listOfNotNull(
+                                                                vet.name.takeIf(String::isNotBlank),
+                                                                vet.availability,
+                                                                if (vet.ownFarm) "Own farm" else null,
+                                                            ).joinToString(" · ").ifBlank { "Provider" },
+                                                        )
+                                                    },
+                                                )
+                                            }
+                                        }
+                                        dispatch!!.vets.filter { it.siteId in selectedProviderSiteIds }.forEach { vet ->
+                                            Text(
+                                                listOfNotNull(
+                                                    vet.clinic,
+                                                    vet.phone,
+                                                    vet.sectors,
+                                                    vet.note,
+                                                    if (vet.openVisits > 0) "${vet.openVisits} open visits" else null,
+                                                ).joinToString(" · "),
+                                                fontSize = 12.sp,
+                                                color = ServicesMuted,
+                                            )
+                                        }
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            OutlinedButton(
+                                                onClick = { updateServiceRequest(assign = false) },
+                                                enabled = !dispatchBusy && selectedProviderSiteIds.isNotEmpty(),
+                                                modifier = Modifier.weight(1f),
+                                            ) {
+                                                Text(if (dispatchBusy) "Saving…" else "Send")
+                                            }
+                                            Button(
+                                                onClick = { updateServiceRequest(assign = true) },
+                                                enabled = !dispatchBusy && selectedProviderSiteIds.isNotEmpty(),
+                                                modifier = Modifier.weight(1f),
+                                            ) {
+                                                Text(if (dispatchBusy) "Saving…" else "Assign")
+                                            }
+                                        }
+                                    }
+                                    dispatchMessage?.let { Text(it, fontSize = 13.sp, color = Color(0xFF087443)) }
+                                    dispatchError?.let { ErrorLine(it) { dispatchError = null } }
+                                }
+                            }
+                        }
+                    }
                 }
             }
             if (result.trainings.isNotEmpty()) {

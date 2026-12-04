@@ -316,6 +316,7 @@ data class NewAssociationMessageDto(
 data class AssociationServicesDto(
     val period: String = "",
     val kpis: List<AssociationServiceKpiDto> = emptyList(),
+    val indicators: List<AssociationServiceIndicatorDto> = emptyList(),
     val charts: List<JsonObject> = emptyList(),
     val gaps: List<AssociationServiceGapDto> = emptyList(),
     val vets: List<AssociationServiceVetDto> = emptyList(),
@@ -328,6 +329,13 @@ data class AssociationServiceKpiDto(
     val label: String = "",
     val value: String = "",
     val sub: String? = null,
+)
+
+@Serializable
+data class AssociationServiceIndicatorDto(
+    val label: String = "",
+    val pct: Int? = null,
+    val detail: String? = null,
 )
 
 @Serializable
@@ -363,21 +371,58 @@ data class AddExistingAssociationVetDto(
 
 @Serializable
 data class AssociationServiceRequestDto(
+    val id: String = "",
     val code: String = "",
     val on: String? = null,
+    val submitted: String? = null,
     val category: String = "",
     val sector: String? = null,
     val farm: String = "",
     val owner: String? = null,
+    val member: String? = null,
     val district: String? = null,
     val area: String? = null,
     val service: String? = null,
     val reason: String? = null,
+    val urgency: String? = null,
+    val preferredOn: String? = null,
     val status: String = "",
     val provider: String? = null,
     val daysOpen: Int? = null,
     val uncovered: Boolean = false,
+    val details: String? = null,
+    val state: String? = null,
+    val sentTo: List<String> = emptyList(),
+    val outcome: String? = null,
 )
+
+@Serializable
+data class AssociationServiceDispatchDto(
+    val request: AssociationServiceRequestDto = AssociationServiceRequestDto(),
+    val vets: List<AssociationServiceVetOptionDto> = emptyList(),
+)
+
+@Serializable
+data class AssociationServiceVetOptionDto(
+    val siteId: String = "",
+    val name: String = "",
+    val clinic: String? = null,
+    val phone: String? = null,
+    val sectors: String? = null,
+    val servesSector: Boolean = false,
+    val availability: String? = null,
+    val until: String? = null,
+    val note: String? = null,
+    val openVisits: Int = 0,
+    val sent: Boolean = false,
+    val ownFarm: Boolean = false,
+)
+
+@Serializable
+data class AssociationServiceSendDto(val providerSiteIds: List<String>)
+
+@Serializable
+data class AssociationServiceAssignDto(val providerSiteId: String)
 
 @Serializable
 data class AssociationServiceTrainingDto(
@@ -523,6 +568,109 @@ data class ImportResultDto(
     val errors: Int = 0,
     val duplicates: Int = 0,
     val activations: List<ImportActivationDto> = emptyList(),
+)
+
+@Serializable
+data class AssociationImportRowDto(
+    val row: Int = 0,
+    val name: String? = null,
+    val phone: String? = null,
+    val nationalId: String? = null,
+    val district: String? = null,
+    val sector: String? = null,
+    val cell: String? = null,
+    val actorType: String? = null,
+    val check: String = "",
+    val message: String? = null,
+    val fields: List<String> = emptyList(),
+)
+
+@Serializable
+data class AssociationImportCheckDto(
+    val fileName: String? = null,
+    val rows: Int = 0,
+    val ready: Int = 0,
+    val errors: Int = 0,
+    val duplicates: Int = 0,
+    val issues: List<AssociationImportRowDto> = emptyList(),
+    val preview: List<AssociationImportRowDto> = emptyList(),
+)
+
+@Serializable
+data class AssociationRecentImportDto(
+    val fileName: String = "",
+    val importedAt: String? = null,
+    val by: String? = null,
+    val rows: Int = 0,
+    val added: Int = 0,
+    val leftOut: Int = 0,
+)
+
+@Serializable
+data class AssociationSettingOptionDto(
+    val value: String = "",
+    val label: String = "",
+    val active: Boolean = true,
+    val added: Boolean = false,
+    val changed: Boolean = false,
+    val labels: Map<String, String> = emptyMap(),
+    val locked: Boolean = false,
+    val colour: String? = null,
+    val hint: String? = null,
+)
+
+@Serializable
+data class AssociationSettingListDto(
+    val name: String = "",
+    val title: String = "",
+    val description: String? = null,
+    val fixed: Boolean = false,
+    val colours: Boolean = false,
+    val options: List<AssociationSettingOptionDto> = emptyList(),
+)
+
+@Serializable
+data class AssociationSettingRuleDto(
+    val name: String = "",
+    val title: String = "",
+    val description: String? = null,
+    val unit: String? = null,
+    val value: Double = 0.0,
+    val defaultValue: Double = 0.0,
+    val min: Double = 0.0,
+    val max: Double = 0.0,
+    val history: List<JsonObject> = emptyList(),
+)
+
+@Serializable
+data class AssociationSettingsDto(
+    val association: String = "",
+    val lists: List<AssociationSettingListDto> = emptyList(),
+    val rules: List<AssociationSettingRuleDto> = emptyList(),
+)
+
+@Serializable
+data class NewAssociationSettingOptionDto(
+    val label: String,
+    val labels: Map<String, String> = emptyMap(),
+    val colour: String? = null,
+    val hint: String? = null,
+)
+
+@Serializable
+data class ChangeAssociationSettingOptionDto(
+    val label: String? = null,
+    val active: Boolean? = null,
+    val move: String? = null,
+    val labels: Map<String, String>? = null,
+    val colour: String? = null,
+    val hint: String? = null,
+)
+
+@Serializable
+data class ChangeAssociationSettingRuleDto(
+    val value: Double,
+    val reason: String,
 )
 
 /** Body of POST /auth/change-password. The new password: at least 12 characters, letters and a number. */
@@ -807,6 +955,24 @@ data class AdminAssociationRowDto(
     val members: Int = 0,
     val admins: Int = 0,
     val active: Boolean = true,
+)
+
+@Serializable
+data class AddAdminAssociationDto(
+    val name: String,
+    val category: String,
+    val shortName: String? = null,
+    val code: String? = null,
+    val sortOrder: Int? = null,
+)
+
+@Serializable
+data class UpdateAdminAssociationDto(
+    val name: String? = null,
+    val category: String? = null,
+    val shortName: String? = null,
+    val sortOrder: Int? = null,
+    val active: Boolean? = null,
 )
 
 /** GET /admin/association/sectors/{kind}: one list of the association's operations (broilers, slaughterhouses, beekeepers…). */
