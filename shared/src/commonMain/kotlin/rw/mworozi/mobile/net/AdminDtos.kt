@@ -248,6 +248,39 @@ data class NewAssociationTrainingDto(
 )
 
 @Serializable
+data class AssociationTrainingDetailDto(
+    val training: AssociationTrainingDto,
+    val registered: List<AssociationTraineeDto> = emptyList(),
+    val cancelReason: String? = null,
+)
+
+@Serializable
+data class AssociationTraineeDto(
+    val userId: String = "",
+    val name: String = "",
+    val phone: String? = null,
+    val district: String = "",
+    val attended: Boolean = false,
+)
+
+@Serializable
+data class AssociationTrainingMemberDto(
+    val id: String = "",
+    val name: String = "",
+    val phone: String? = null,
+    val category: String = "",
+)
+
+@Serializable
+data class RegisterAssociationTrainingMembersDto(val userIds: List<String>)
+
+@Serializable
+data class RecordAssociationTrainingAttendanceDto(val attended: List<String>)
+
+@Serializable
+data class CancelAssociationTrainingDto(val reason: String)
+
+@Serializable
 data class AssociationCommunicationDto(
     val audiences: List<AssociationAudienceDto> = emptyList(),
     val messages: List<JsonObject> = emptyList(),

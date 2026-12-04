@@ -315,6 +315,42 @@ class MworoziHttpApi(
             setBody(body)
         }.body()
 
+    suspend fun associationTrainingDetail(trainingId: String): AssociationTrainingDetailDto =
+        client.get(endpoint("admin/association/trainings/$trainingId")).body()
+
+    suspend fun associationTrainingMembers(search: String): List<AssociationTrainingMemberDto> =
+        client.get(endpoint("admin/members")) {
+            parameter("status", "APPROVED")
+            parameter("search", search)
+        }.body()
+
+    suspend fun registerAssociationTrainingMembers(
+        trainingId: String,
+        body: RegisterAssociationTrainingMembersDto,
+    ): AssociationTrainingDetailDto =
+        client.post(endpoint("admin/association/trainings/$trainingId/registrations")) {
+            contentType(ContentType.Application.Json)
+            setBody(body)
+        }.body()
+
+    suspend fun recordAssociationTrainingAttendance(
+        trainingId: String,
+        body: RecordAssociationTrainingAttendanceDto,
+    ): AssociationTrainingDetailDto =
+        client.post(endpoint("admin/association/trainings/$trainingId/attendance")) {
+            contentType(ContentType.Application.Json)
+            setBody(body)
+        }.body()
+
+    suspend fun cancelAssociationTraining(
+        trainingId: String,
+        body: CancelAssociationTrainingDto,
+    ): AssociationTrainingDetailDto =
+        client.post(endpoint("admin/association/trainings/$trainingId/cancel")) {
+            contentType(ContentType.Application.Json)
+            setBody(body)
+        }.body()
+
     suspend fun associationCommunication(): AssociationCommunicationDto =
         client.get(endpoint("admin/association/communication")).body()
 

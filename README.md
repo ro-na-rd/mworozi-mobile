@@ -12,11 +12,11 @@ The Android app remains the production-ready client, with its existing Room/Work
 management flows. A Kotlin Multiplatform `shared` module contains a shared Compose flow for registration and farmer
 management. It includes server-backed registration drafts, manual association member entry, anchor-farmer management,
 member operational status changes, association-user access management, vet-request assignment, training scheduling,
-member communications, notification reading, a service-delivery overview with extension materials, existing-vet
-onboarding and provider access controls. Android association administrators now enter the shared management UI
-after sign-in. The shared UI also supports report-run history and report generation; the iOS app target uses this
-same Kotlin UI and shared offline queues. Other association-portal prototype modules are not yet fully implemented
-in mobile.
+participant registration, attendance and cancellation, member communications, notification reading, a service-delivery
+overview with extension materials, existing-vet onboarding and provider access controls. Android association
+administrators now enter the shared management UI after sign-in. The shared UI also supports report-run history and
+report generation; the iOS app target uses this same Kotlin UI and shared offline queues. Other association-portal
+prototype modules are not yet fully implemented in mobile.
 
 **iPhone support is still in progress, not yet validated for release.** This repository includes an iOS app
 bootstrap and XcodeGen project specification, but an iOS build, install, sign-in, and end-to-end server workflow

@@ -37,6 +37,32 @@ class AssociationOperationsDtoTest {
     }
 
     @Test
+    fun readsTrainingParticipantsAndSerializesManagementActions() {
+        val detail = MworoziJson.decodeFromString<AssociationTrainingDetailDto>(
+            """{"training":{"id":"training-1","title":"Animal health","valueChain":"piggery","topic":"Biosecurity","heldOn":"2026-12-20","place":"Gicumbi","capacity":20,"registered":1},"registered":[{"userId":"user-1","name":"Aline","phone":"0788123456","district":"Gicumbi","attended":true}]}""",
+        )
+        val member = MworoziJson.decodeFromString<AssociationTrainingMemberDto>(
+            """{"id":"user-2","name":"Jean","phone":"0788000000","category":"piggery"}""",
+        )
+
+        assertEquals("user-1", detail.registered.single().userId)
+        assertEquals(true, detail.registered.single().attended)
+        assertEquals("user-2", member.id)
+        assertEquals(
+            """{"userIds":["user-1","user-2"]}""",
+            MworoziJson.encodeToString(RegisterAssociationTrainingMembersDto(listOf("user-1", "user-2"))),
+        )
+        assertEquals(
+            """{"attended":["user-1"]}""",
+            MworoziJson.encodeToString(RecordAssociationTrainingAttendanceDto(listOf("user-1"))),
+        )
+        assertEquals(
+            """{"reason":"Rain"}""",
+            MworoziJson.encodeToString(CancelAssociationTrainingDto("Rain")),
+        )
+    }
+
+    @Test
     fun serializesExistingVetLookupIdentifier() {
         assertEquals(
             """{"identifier":"+250788123456"}""",
