@@ -15,13 +15,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.interop.UIKitView
 import kotlinx.cinterop.ObjCAction
 import kotlinx.cinterop.allocArray
+import kotlinx.cinterop.get
 import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.useContents
 import platform.CoreLocation.CLAuthorizationStatus
 import platform.CoreLocation.CLLocation
 import platform.CoreLocation.CLLocationCoordinate2DMake
 import platform.CoreLocation.CLLocationCoordinate2D
-import platform.CoreLocation.CLLocationCoordinate2DVar
 import platform.CoreLocation.CLLocationManager
 import platform.CoreLocation.CLLocationManagerDelegateProtocol
 import platform.CoreLocation.kCLAuthorizationStatusAuthorizedAlways
@@ -199,7 +199,7 @@ actual fun GeoMapView(
 }
 
 private fun List<GeoCoordinate>.toNativePolygon(): MKPolygon = memScoped {
-    val coordinates = allocArray<CLLocationCoordinate2DVar>(size)
+    val coordinates = allocArray<CLLocationCoordinate2D>(size)
     forEachIndexed { index, point ->
         coordinates[index].latitude = point.latitude
         coordinates[index].longitude = point.longitude
