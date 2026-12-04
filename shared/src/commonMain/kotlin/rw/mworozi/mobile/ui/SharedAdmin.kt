@@ -349,6 +349,18 @@ internal fun SharedAdminHome(
                         canManage = me.access != "VIEWER",
                         onBack = { openPage = null },
                     )
+                    "services" -> AssociationServicesPage(
+                        api = context.api,
+                        canManage = me.access != "VIEWER",
+                        onBack = { openPage = null },
+                        onOpenVetRequests = { openPage = "vet-requests" },
+                        onOpenTrainings = { openPage = "trainings" },
+                    )
+                    "reports" -> AdminReportsPage(
+                        api = context.api,
+                        canManage = me.access != "VIEWER",
+                        onBack = { openPage = null },
+                    )
                     "notifications" -> MyNotificationsPage(context.api) { openPage = null }
                     else -> MoreScreen(me = me, onSignOut = onSignOut, onOpenPage = { openPage = it })
                 }
@@ -1441,6 +1453,18 @@ private fun MoreScreen(me: AuthMeDto, onSignOut: () -> Unit, onOpenPage: (String
             }
         }
         if (me.adminRole == "ASSOCIATION_ADMIN") {
+            item {
+                AdminCard(onClick = { onOpenPage("reports") }) {
+                    Text("Reports & analytics", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = AdminInk)
+                    MutedText("Review report runs and generate reports for a period.")
+                }
+            }
+            item {
+                AdminCard(onClick = { onOpenPage("services") }) {
+                    Text("Services & extension", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = AdminInk)
+                    MutedText("Service delivery, veterinary providers, coverage gaps and materials.")
+                }
+            }
             item {
                 AdminCard(onClick = { onOpenPage("notifications") }) {
                     Text("Notifications", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = AdminInk)

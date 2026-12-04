@@ -324,6 +324,43 @@ class MworoziHttpApi(
             setBody(body)
         }.asTextResponse()
 
+    suspend fun associationServices(): AssociationServicesDto =
+        client.get(endpoint("admin/association/services")).body()
+
+    suspend fun associationMaterials(): List<AssociationMaterialDto> =
+        client.get(endpoint("admin/association/materials")).body()
+
+    suspend fun pauseAssociationVet(vetId: String, body: PauseAssociationVetDto) {
+        client.post(endpoint("admin/association/vets/$vetId/pause")) {
+            contentType(ContentType.Application.Json)
+            setBody(body)
+        }
+    }
+
+    suspend fun resumeAssociationVet(vetId: String) {
+        client.post(endpoint("admin/association/vets/$vetId/resume"))
+    }
+
+    suspend fun resendAssociationVetInvitation(vetId: String) {
+        client.post(endpoint("admin/association/vets/$vetId/invitation"))
+    }
+
+    suspend fun addExistingAssociationVet(body: AddExistingAssociationVetDto) {
+        client.post(endpoint("admin/association/vets/existing")) {
+            contentType(ContentType.Application.Json)
+            setBody(body)
+        }
+    }
+
+    suspend fun adminReportRuns(): List<AdminReportRunDto> =
+        client.get(endpoint("admin/reports/runs")).body()
+
+    suspend fun generateAdminReport(body: GenerateAdminReportDto): AdminReportGenerationDto =
+        client.post(endpoint("admin/reports/generate")) {
+            contentType(ContentType.Application.Json)
+            setBody(body)
+        }.body()
+
     suspend fun myNotifications(): MyNotificationsDto =
         client.get(endpoint("me/notifications")).body()
 

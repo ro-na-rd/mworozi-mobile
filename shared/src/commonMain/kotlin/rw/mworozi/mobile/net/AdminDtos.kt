@@ -280,6 +280,125 @@ data class NewAssociationMessageDto(
 )
 
 @Serializable
+data class AssociationServicesDto(
+    val period: String = "",
+    val kpis: List<AssociationServiceKpiDto> = emptyList(),
+    val charts: List<JsonObject> = emptyList(),
+    val gaps: List<AssociationServiceGapDto> = emptyList(),
+    val vets: List<AssociationServiceVetDto> = emptyList(),
+    val requests: List<AssociationServiceRequestDto> = emptyList(),
+    val trainings: List<AssociationServiceTrainingDto> = emptyList(),
+)
+
+@Serializable
+data class AssociationServiceKpiDto(
+    val label: String = "",
+    val value: String = "",
+    val sub: String? = null,
+)
+
+@Serializable
+data class AssociationServiceGapDto(
+    val category: String = "",
+    val sector: String = "",
+    val district: String = "",
+    val area: String = "",
+    val farms: Int = 0,
+)
+
+@Serializable
+data class AssociationServiceVetDto(
+    val id: String = "",
+    val firstName: String = "",
+    val lastName: String = "",
+    val categoryName: String? = null,
+    val status: String = "",
+    val licenceValidUntil: String? = null,
+    val phone: String? = null,
+)
+
+@Serializable
+data class PauseAssociationVetDto(
+    val reason: String,
+    val until: String? = null,
+)
+
+@Serializable
+data class AddExistingAssociationVetDto(
+    val identifier: String,
+)
+
+@Serializable
+data class AssociationServiceRequestDto(
+    val code: String = "",
+    val on: String? = null,
+    val category: String = "",
+    val sector: String? = null,
+    val farm: String = "",
+    val owner: String? = null,
+    val district: String? = null,
+    val area: String? = null,
+    val service: String? = null,
+    val reason: String? = null,
+    val status: String = "",
+    val provider: String? = null,
+    val daysOpen: Int? = null,
+    val uncovered: Boolean = false,
+)
+
+@Serializable
+data class AssociationServiceTrainingDto(
+    val code: String = "",
+    val on: String? = null,
+    val kind: String = "",
+    val title: String = "",
+    val sector: String? = null,
+    val organiser: String? = null,
+    val district: String? = null,
+    val registered: Int = 0,
+    val attended: Int = 0,
+    val status: String = "",
+)
+
+@Serializable
+data class AssociationMaterialDto(
+    val id: String = "",
+    val title: String = "",
+    val topic: String = "",
+    val kind: String = "",
+    val url: String = "",
+)
+
+@Serializable
+data class AdminReportRunDto(
+    val id: String = "",
+    val kind: String = "",
+    val runDay: String = "",
+    val startedAt: String? = null,
+    val finishedAt: String? = null,
+    val summary: List<AdminReportGenerationDto> = emptyList(),
+    val error: String? = null,
+    val by: String? = null,
+)
+
+@Serializable
+data class AdminReportGenerationDto(
+    val type: String = "",
+    val period: String = "",
+    val created: Int = 0,
+    val revised: Int = 0,
+    val unchanged: Int = 0,
+    val locked: Int = 0,
+)
+
+@Serializable
+data class GenerateAdminReportDto(
+    val type: String,
+    val period: String,
+    val tell: Boolean = true,
+)
+
+@Serializable
 data class MyNotificationsDto(
     val unread: Int = 0,
     val archived: Int = 0,

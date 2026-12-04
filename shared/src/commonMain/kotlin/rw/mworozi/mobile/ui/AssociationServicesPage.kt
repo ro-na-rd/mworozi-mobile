@@ -1,0 +1,438 @@
+package rw.mworozi.mobile.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import io.ktor.client.plugins.ResponseException
+import kotlinx.coroutines.launch
+import kotlinx.io.IOException
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.JsonObject
+import rw.mworozi.mobile.net.AssociationMaterialDto
+import rw.mworozi.mobile.net.AddExistingAssociationVetDto
+import rw.mworozi.mobile.net.PauseAssociationVetDto
+import rw.mworozi.mobile.net.AssociationServicesDto
+import rw.mworozi.mobile.net.MworoziHttpApi
+
+private val ServicesInk = Color(0xFF09090B)
+private val ServicesMuted = Color(0xFF71717A)
+
+@Composable
+@OptIn(ExperimentalLayoutApi::class)
+internal fun AssociationServicesPage(
+    api: MworoziHttpApi,
+    canManage: Boolean,
+    onBack: () -> Unit,
+    onOpenVetRequests: () -> Unit,
+    onOpenTrainings: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    var services by remember { mutableStateOf<AssociationServicesDto?>(null) }
+    var materials by remember { mutableStateOf<List<AssociationMaterialDto>>(emptyList()) }
+    var servicesLoading by remember { mutableStateOf(true) }
+    var materialsLoading by remember { mutableStateOf(true) }
+    var servicesError by remember { mutableStateOf<String?>(null) }
+    var materialsError by remember { mutableStateOf<String?>(null) }
+    var vetActionError by remember { mutableStateOf<String?>(null) }
+    var vetActionMessage by remember { mutableStateOf<String?>(null) }
+    var busyVetId by remember { mutableStateOf<String?>(null) }
+    var pausingVetId by remember { mutableStateOf<String?>(null) }
+    var pauseReason by remember { mutableStateOf("") }
+    var pauseUntil by remember { mutableStateOf("") }
+    var existingVetIdentifier by remember { mutableStateOf("") }
+
+    fun refresh() {
+        scope.launch {
+            servicesLoading = true
+            servicesError = null
+            try {
+                services = api.associationServices()
+            } catch (e: ResponseException) {
+                servicesError = "Could not load service delivery (HTTP ${e.response.status.value})."
+            } catch (e: IOException) {
+                servicesError = "No connection. Reconnect and try again."
+            } catch (e: SerializationException) {
+                servicesError = "The server returned service data the app could not read."
+            } finally {
+                servicesLoading = false
+            }
+        }
+        scope.launch {
+            materialsLoading = true
+            materialsError = null
+            try {
+                materials = api.associationMaterials()
+            } catch (e: ResponseException) {
+                materialsError = "Could not load extension materials (HTTP ${e.response.status.value})."
+            } catch (e: IOException) {
+                materialsError = "No connection. Reconnect and try again."
+            } catch (e: SerializationException) {
+                materialsError = "The server returned material data the app could not read."
+            } finally {
+                materialsLoading = false
+            }
+        }
+    }
+
+    fun performVetAction(vetId: String, successMessage: String, action: suspend () -> Unit) {
+        scope.launch {
+            busyVetId = vetId
+            vetActionError = null
+            vetActionMessage = null
+            try {
+                action()
+                vetActionMessage = successMessage
+                pausingVetId = null
+                pauseReason = ""
+                pauseUntil = ""
+                refresh()
+            } catch (e: ResponseException) {
+                vetActionError = "Could not update the veterinary provider (HTTP ${e.response.status.value})."
+            } catch (e: IOException) {
+                vetActionError = "No connection. Reconnect and try again."
+            } catch (e: SerializationException) {
+                vetActionError = "The server returned provider data the app could not read."
+            } finally {
+                busyVetId = null
+            }
+        }
+    }
+
+    LaunchedEffect(api) { refresh() }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                TextButton(onClick = onBack) { Text("Back") }
+                TextButton(onClick = { refresh() }, enabled = !servicesLoading && !materialsLoading) { Text("Refresh") }
+            }
+            Text("Services & extension", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = ServicesInk)
+            services?.period?.takeIf(String::isNotBlank)?.let {
+                Text("Reporting period: $it", fontSize = 13.sp, color = ServicesMuted)
+            }
+        }
+        if (canManage) {
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = onOpenVetRequests, modifier = Modifier.weight(1f)) {
+                        Text("Vet requests")
+                    }
+                    OutlinedButton(onClick = onOpenTrainings, modifier = Modifier.weight(1f)) {
+                        Text("Trainings")
+                    }
+                }
+            }
+        }
+        servicesError?.let { item { ErrorLine(it) { refresh() } } }
+        services?.let { result ->
+            if (result.kpis.isNotEmpty()) {
+                item { Text("Service delivery", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = ServicesInk) }
+                item {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        result.kpis.forEach { kpi ->
+                            Card(modifier = Modifier.fillMaxWidth(0.48f), shape = RoundedCornerShape(10.dp)) {
+                                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Text(kpi.label, fontSize = 12.sp, color = ServicesMuted)
+                                    Text(kpi.value, fontSize = 19.sp, fontWeight = FontWeight.Bold, color = ServicesInk)
+                                    kpi.sub?.takeIf(String::isNotBlank)?.let { Text(it, fontSize = 12.sp, color = ServicesMuted) }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if (result.charts.isNotEmpty()) {
+                item { Text("Service trends", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = ServicesInk) }
+                items(result.charts) { chart -> ChartCard(chart) }
+            }
+            if (result.gaps.isNotEmpty()) {
+                item { Text("Uncovered areas", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = ServicesInk) }
+                items(result.gaps) { gap ->
+                    InfoCard(
+                        gap.category.ifBlank { "Service gap" },
+                        listOfNotNull(
+                            gap.sector.takeIf(String::isNotBlank),
+                            gap.district.takeIf(String::isNotBlank),
+                            gap.area.takeIf(String::isNotBlank),
+                            "${gap.farms} farms",
+                        ).joinToString(" · "),
+                    )
+                }
+            }
+            item { Text("Veterinary providers", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = ServicesInk) }
+            if (canManage) {
+                item {
+                    Card(shape = RoundedCornerShape(10.dp)) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text("Add an existing vet", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = ServicesInk)
+                            Text("Use the vet's phone, email or licence number.", fontSize = 13.sp, color = ServicesMuted)
+                            OutlinedTextField(
+                                value = existingVetIdentifier,
+                                onValueChange = { existingVetIdentifier = it },
+                                modifier = Modifier.fillMaxWidth(),
+                                label = { Text("Phone, email or licence number") },
+                                singleLine = true,
+                                enabled = busyVetId != "add",
+                            )
+                            OutlinedButton(
+                                onClick = {
+                                    if (existingVetIdentifier.isBlank()) {
+                                        vetActionError = "Enter the vet's phone, email or licence number."
+                                    } else {
+                                        performVetAction("add", "Vet added; an activation link was sent.") {
+                                            api.addExistingAssociationVet(
+                                                AddExistingAssociationVetDto(existingVetIdentifier.trim()),
+                                            )
+                                            existingVetIdentifier = ""
+                                        }
+                                    }
+                                },
+                                enabled = busyVetId == null,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                if (busyVetId == "add") CircularProgressIndicator()
+                                else Text("Add existing vet")
+                            }
+                        }
+                    }
+                }
+            }
+            if (result.vets.isEmpty()) {
+                item { Text("No veterinary providers have been added yet.", fontSize = 14.sp, color = ServicesMuted) }
+            }
+            items(result.vets) { vet ->
+                Card(shape = RoundedCornerShape(10.dp)) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(7.dp),
+                    ) {
+                        Text(
+                            listOf(vet.firstName, vet.lastName).filter(String::isNotBlank).joinToString(" ")
+                                .ifBlank { "Veterinary provider" },
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = ServicesInk,
+                        )
+                        Text(
+                            listOfNotNull(
+                                vet.categoryName,
+                                vet.status.takeIf(String::isNotBlank),
+                                vet.phone,
+                                vet.licenceValidUntil?.let { "Licence until $it" },
+                            ).joinToString(" · "),
+                            fontSize = 13.sp,
+                            color = ServicesMuted,
+                        )
+                        if (canManage) {
+                            when (vet.status) {
+                                "ACTIVE" -> if (pausingVetId == vet.id) {
+                                    OutlinedTextField(
+                                        value = pauseReason,
+                                        onValueChange = { pauseReason = it },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        label = { Text("Reason (required; shared with vet)") },
+                                        enabled = busyVetId != vet.id,
+                                    )
+                                    OutlinedTextField(
+                                        value = pauseUntil,
+                                        onValueChange = { pauseUntil = it },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        label = { Text("Pause until (optional, YYYY-MM-DD)") },
+                                        enabled = busyVetId != vet.id,
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        TextButton(
+                                            onClick = {
+                                                pausingVetId = null
+                                                pauseReason = ""
+                                                pauseUntil = ""
+                                            },
+                                            enabled = busyVetId != vet.id,
+                                        ) { Text("Cancel") }
+                                        Button(
+                                            onClick = {
+                                                when {
+                                                    pauseReason.isBlank() -> vetActionError = "Enter a reason to pause this vet."
+                                                    pauseUntil.isNotBlank() && !Regex("^\\d{4}-\\d{2}-\\d{2}$").matches(pauseUntil) ->
+                                                        vetActionError = "Enter the end date as YYYY-MM-DD."
+                                                    else -> performVetAction(vet.id, "Veterinary provider access paused.") {
+                                                        api.pauseAssociationVet(
+                                                            vet.id,
+                                                            PauseAssociationVetDto(
+                                                                reason = pauseReason.trim(),
+                                                                until = pauseUntil.trim().takeIf(String::isNotBlank),
+                                                            ),
+                                                        )
+                                                    }
+                                                }
+                                            },
+                                            enabled = busyVetId != vet.id,
+                                        ) {
+                                            if (busyVetId == vet.id) CircularProgressIndicator()
+                                            else Text("Pause access")
+                                        }
+                                    }
+                                } else {
+                                    OutlinedButton(
+                                        onClick = {
+                                            pausingVetId = vet.id
+                                            pauseReason = ""
+                                            pauseUntil = ""
+                                            vetActionError = null
+                                        },
+                                        enabled = busyVetId == null,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) { Text("Pause access") }
+                                }
+                                "SUSPENDED" -> OutlinedButton(
+                                    onClick = {
+                                        performVetAction(vet.id, "Veterinary provider access resumed.") {
+                                            api.resumeAssociationVet(vet.id)
+                                        }
+                                    },
+                                    enabled = busyVetId == null,
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    if (busyVetId == vet.id) CircularProgressIndicator()
+                                    else Text("Resume access")
+                                }
+                                "INVITED" -> TextButton(
+                                    onClick = {
+                                        performVetAction(vet.id, "Activation invitation resent.") {
+                                            api.resendAssociationVetInvitation(vet.id)
+                                        }
+                                    },
+                                    enabled = busyVetId == null,
+                                ) {
+                                    if (busyVetId == vet.id) CircularProgressIndicator()
+                                    else Text("Resend activation link")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            vetActionMessage?.let { item { Text(it, color = Color(0xFF087443), fontSize = 14.sp) } }
+            vetActionError?.let { item { ErrorLine(it) { vetActionError = null } } }
+            if (result.requests.isNotEmpty()) {
+                item { Text("Recent service requests", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = ServicesInk) }
+                items(result.requests) { request ->
+                    InfoCard(
+                        listOfNotNull(request.code.takeIf(String::isNotBlank), request.service, request.reason)
+                            .joinToString(" · ").ifBlank { "Service request" },
+                        listOfNotNull(
+                            request.owner,
+                            request.farm.takeIf(String::isNotBlank),
+                            request.district,
+                            request.status.takeIf(String::isNotBlank),
+                            request.provider,
+                            request.daysOpen?.let { "$it days open" },
+                            if (request.uncovered) "Uncovered" else null,
+                        ).joinToString(" · "),
+                    )
+                }
+            }
+            if (result.trainings.isNotEmpty()) {
+                item { Text("Extension and training activity", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = ServicesInk) }
+                items(result.trainings) { training ->
+                    InfoCard(
+                        listOfNotNull(training.title.takeIf(String::isNotBlank), training.code.takeIf(String::isNotBlank))
+                            .joinToString(" · ").ifBlank { "Training activity" },
+                        listOfNotNull(
+                            training.on,
+                            training.sector,
+                            training.organiser,
+                            training.district,
+                            "${training.attended} attended / ${training.registered} registered",
+                            training.status.takeIf(String::isNotBlank),
+                        ).joinToString(" · "),
+                    )
+                }
+            }
+        }
+        materialsError?.let { item { ErrorLine(it) { refresh() } } }
+        item { Text("Extension materials", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = ServicesInk) }
+        if (materialsLoading && materials.isEmpty()) {
+            item { CircularProgressIndicator() }
+        } else if (materials.isEmpty() && materialsError == null) {
+            item { Text("No extension materials are available.", fontSize = 14.sp, color = ServicesMuted) }
+        }
+        items(materials, key = { it.id }) { material ->
+            InfoCard(
+                material.title.ifBlank { material.topic.ifBlank { "Extension material" } },
+                listOfNotNull(material.kind.takeIf(String::isNotBlank), material.topic.takeIf(String::isNotBlank), material.url.takeIf(String::isNotBlank))
+                    .joinToString(" · "),
+            )
+        }
+        if (servicesLoading && services == null) {
+            item { CircularProgressIndicator() }
+        }
+    }
+}
+
+@Composable
+private fun ChartCard(chart: JsonObject) {
+    val title = chart["title"]?.toString()?.trim('"').orEmpty().ifBlank { "Service trend" }
+    val meta = chart["meta"]?.toString()?.trim('"').orEmpty()
+    val note = chart["note"]?.toString()?.trim('"').orEmpty()
+    val labels = chart["labels"]?.toString()?.removeSurrounding("[", "]")?.replace("\"", "").orEmpty()
+    val series = chart["series"]?.toString()?.removeSurrounding("[", "]")?.replace("\"", "").orEmpty()
+    InfoCard(title, listOf(meta, note, labels, series).filter(String::isNotBlank).joinToString(" · "))
+}
+
+@Composable
+private fun InfoCard(title: String, detail: String) {
+    Card(shape = RoundedCornerShape(10.dp)) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Text(title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = ServicesInk)
+            if (detail.isNotBlank()) Text(detail, fontSize = 13.sp, color = ServicesMuted)
+        }
+    }
+}
+
+@Composable
+private fun ErrorLine(text: String, onRetry: () -> Unit) {
+    Card(shape = RoundedCornerShape(10.dp)) {
+        Column(Modifier.fillMaxWidth().padding(12.dp)) {
+            Text(text, fontSize = 13.sp, color = Color(0xFFB91C1C))
+            TextButton(onClick = onRetry) { Text("Try again") }
+        }
+    }
+}

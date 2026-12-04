@@ -37,6 +37,14 @@ class AssociationOperationsDtoTest {
     }
 
     @Test
+    fun serializesExistingVetLookupIdentifier() {
+        assertEquals(
+            """{"identifier":"+250788123456"}""",
+            MworoziJson.encodeToString(AddExistingAssociationVetDto("+250788123456")),
+        )
+    }
+
+    @Test
     fun readsCommunicationRecipientsAndNotifications() {
         val communication = MworoziJson.decodeFromString<AssociationCommunicationDto>(
             """{"audiences":[{"value":"ROLE:farmer","label":"Farmers","members":24}],"messages":[{"title":"Meeting","body":"Friday"}],"sentToday":1,"perDay":10}""",
@@ -48,5 +56,18 @@ class AssociationOperationsDtoTest {
         assertEquals("ROLE:farmer", communication.audiences.single().value)
         assertEquals("Meeting", communication.messages.single()["title"]?.toString()?.trim('"'))
         assertEquals("Update", notifications.items.single().title)
+    }
+
+    @Test
+    fun readsReportRunsAndGeneratesForASelectedPeriod() {
+        val run = MworoziJson.decodeFromString<AdminReportRunDto>(
+            """{"id":"run-1","kind":"MANUAL","runDay":"2026-12-04","summary":[{"type":"farm-monthly-poultry","period":"2026-11","created":3,"revised":1,"unchanged":2,"locked":0}]}""",
+        )
+
+        assertEquals(3, run.summary.single().created)
+        assertEquals(
+            """{"type":"farm-monthly-poultry","period":"2026-11","tell":true}""",
+            MworoziJson.encodeToString(GenerateAdminReportDto("farm-monthly-poultry", "2026-11")),
+        )
     }
 }
