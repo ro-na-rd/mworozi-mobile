@@ -1454,11 +1454,13 @@ private fun MoreScreen(me: AuthMeDto, onSignOut: () -> Unit, onOpenPage: (String
                 accessName(me.access).takeIf { it.isNotBlank() }?.let { MutedText("Access: $it") }
             }
         }
-        // The web's administration pages, with their actions.
-        item {
-            AdminCard(onClick = { onOpenPage("invitations") }) {
-                Text("Invitations", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = AdminInk)
-                MutedText("Invite an administrator, resend or revoke an invitation.")
+        // The web exposes invitations to platform and association administrators, not national administrators.
+        if (me.adminRole == "SYSTEM_ADMIN" || me.adminRole == "ASSOCIATION_ADMIN") {
+            item {
+                AdminCard(onClick = { onOpenPage("invitations") }) {
+                    Text("Invitations", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = AdminInk)
+                    MutedText("Invite an administrator, resend or revoke an invitation.")
+                }
             }
         }
         if (me.adminRole == "SYSTEM_ADMIN") {
@@ -1472,6 +1474,20 @@ private fun MoreScreen(me: AuthMeDto, onSignOut: () -> Unit, onOpenPage: (String
                 AdminCard(onClick = { onOpenPage("administrators") }) {
                     Text("Administrators", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = AdminInk)
                     MutedText("Every administrator and their roles; suspend or reactivate.")
+                }
+            }
+        }
+        if (me.adminRole == "SYSTEM_ADMIN" || me.adminRole == "NATIONAL_ADMIN") {
+            item {
+                AdminCard(onClick = { onOpenPage("reports") }) {
+                    Text("Reports & analytics", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = AdminInk)
+                    MutedText("Review report runs and generate reports for a period.")
+                }
+            }
+            item {
+                AdminCard(onClick = { onOpenPage("notifications") }) {
+                    Text("Notifications", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = AdminInk)
+                    MutedText("Read alerts and updates for your account.")
                 }
             }
         }
