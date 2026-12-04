@@ -36,6 +36,8 @@
     <!-- iOS 14+ asks before the app talks to devices on the local network (the PC running the backend). -->
     <key>NSLocalNetworkUsageDescription</key>
     <string>Mworozi connects to the Mworozi server on your network while you test.</string>
+    <key>NSLocationWhenInUseUsageDescription</key>
+    <string>Mworozi uses your location to pin a farm or business to the correct place.</string>
     <!-- Development builds may use plain http to the PC. Remove this key (and use https) before release. -->
     <key>NSAppTransportSecurity</key>
     <dict>

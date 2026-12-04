@@ -37,6 +37,8 @@ kotlin {
         }
         androidMain.dependencies {
             implementation(libs.androidx.activity.compose)
+            implementation(libs.play.services.location)
+            implementation("org.osmdroid:osmdroid-android:6.1.18")
             implementation(libs.ktor.client.okhttp)
         }
         iosMain.dependencies {

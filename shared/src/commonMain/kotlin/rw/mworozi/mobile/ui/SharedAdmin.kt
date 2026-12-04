@@ -668,6 +668,7 @@ private fun AssociationWorkspace(
     onManageAnchors: (() -> Unit)? = null,
 ) {
     val viewing = scope.takeIf { it.startsWith(VIEW_PREFIX) }?.removePrefix(VIEW_PREFIX)
+    var mapPage by remember(scope) { mutableStateOf(false) }
     var months by remember { mutableStateOf(12) }
     val overview = rememberAdminLoad(context, "admin.overview.$scope.$months", AssociationOverviewDto.serializer()) {
         context.api.associationOverview(viewing, months)
@@ -676,26 +677,32 @@ private fun AssociationWorkspace(
         context.api.associationAnchors(viewing)
     }
     val s = overview.state
-    AssociationDashboardScreen(
-        state = AssociationDashboardState(
-            data = s.value,
-            anchors = anchors.state.value,
-            loading = s.loading,
-            fromCache = s.fromCache,
-            message = if (s.notAllowed) "Your role cannot see this association." else s.message,
-        ),
-        months = months,
-        onMonths = { months = it },
-        onRefresh = {
-            overview.refresh()
-            anchors.refresh()
-        },
-        onOpenList = onOpenList,
-        onBack = onBack,
-        viewing = viewing != null,
-        onReview = onReview,
-        onManageAnchors = onManageAnchors,
-    )
+    val data = s.value
+    if (mapPage && data != null) {
+        AssociationMapPage(data) { mapPage = false }
+    } else {
+        AssociationDashboardScreen(
+            state = AssociationDashboardState(
+                data = data,
+                anchors = anchors.state.value,
+                loading = s.loading,
+                fromCache = s.fromCache,
+                message = if (s.notAllowed) "Your role cannot see this association." else s.message,
+            ),
+            months = months,
+            onMonths = { months = it },
+            onRefresh = {
+                overview.refresh()
+                anchors.refresh()
+            },
+            onOpenList = onOpenList,
+            onBack = onBack,
+            viewing = viewing != null,
+            onReview = onReview,
+            onManageAnchors = onManageAnchors,
+            onOpenMap = { mapPage = true },
+        )
+    }
 }
 
 @Composable

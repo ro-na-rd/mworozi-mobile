@@ -55,6 +55,7 @@ import io.ktor.client.plugins.ResponseException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.io.IOException
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -1105,6 +1106,11 @@ private fun RegYesNoChoice(label: String, options: List<Pair<String, String>>, v
 private fun SitesStep(form: RegistrationForm, api: MworoziHttpApi, store: KeyValueStore, json: Json) {
     val scope = rememberCoroutineScope()
     var openSelect by remember { mutableStateOf<Pair<Int, String>?>(null) }
+    var mapSiteId by remember { mutableStateOf<String?>(null) }
+    var mapOutline by remember { mutableStateOf<List<List<GeoCoordinate>>>(emptyList()) }
+    var mapOutlineLoading by remember { mutableStateOf(false) }
+    var mapOutlineMessage by remember { mutableStateOf<String?>(null) }
+    var locationMessage by remember { mutableStateOf<String?>(null) }
     var options by remember { mutableStateOf<List<AdminAreaDto>>(emptyList()) }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -1174,14 +1180,41 @@ private fun SitesStep(form: RegistrationForm, api: MworoziHttpApi, store: KeyVal
                 onOpenSelect = { level -> open(index, level) },
                 onRemove = {
                     form.sites = form.sites.filterIndexed { i, _ -> i != index }
+                    if (mapSiteId == site.id) mapSiteId = null
                     // Data managers keep pointing at the same sites.
                     form.helpers = form.helpers.map { h ->
                         h.copy(sites = h.sites.filter { it != index }.map { if (it > index) it - 1 else it }.toSet())
                     }
                 },
+                onPin = {
+                    locationMessage = null
+                    mapOutline = emptyList()
+                    mapOutlineMessage = null
+                    mapOutlineLoading = site.village != null
+                    mapSiteId = site.id
+                    site.village?.let { village ->
+                        scope.launch {
+                            try {
+                                mapOutline = geoJsonOutline(api.boundary(village.id))
+                            } catch (e: ResponseException) {
+                                mapOutline = emptyList()
+                                mapOutlineMessage = "Village outline could not be loaded (HTTP ${e.response.status.value}). You can still pin the site."
+                            } catch (e: IOException) {
+                                mapOutline = emptyList()
+                                mapOutlineMessage = "The village outline is unavailable offline. You can still pin the site."
+                            } catch (e: SerializationException) {
+                                mapOutline = emptyList()
+                                mapOutlineMessage = "The server returned a village outline the app could not read."
+                            } finally {
+                                mapOutlineLoading = false
+                            }
+                        }
+                    }
+                },
             )
         }
     }
+    locationMessage?.let { Text(it, fontSize = 12.sp, color = RegMuted) }
     RegSecondaryButton(
         "+ Add another ${siteUnit(form).one}",
         { form.sites = form.sites + SiteDraft(newIdentifier()) },
@@ -1218,6 +1251,63 @@ private fun SitesStep(form: RegistrationForm, api: MworoziHttpApi, store: KeyVal
             onDismiss = { openSelect = null },
         )
     }
+
+    val pinSite = mapSiteId?.let { id -> form.sites.firstOrNull { it.id == id } }
+    pinSite?.let { site ->
+        MapPinPickerDialog(
+            startLatitude = site.latitude.toDoubleOrNull(),
+            startLongitude = site.longitude.toDoubleOrNull(),
+            outline = mapOutline,
+            infoMessage = if (mapOutlineLoading) "Loading the village outline…" else mapOutlineMessage,
+            onDismiss = { mapSiteId = null },
+            onConfirm = { latitude, longitude ->
+                val siteIndex = form.sites.indexOfFirst { it.id == site.id }
+                if (siteIndex >= 0) {
+                    updateSite(siteIndex) {
+                        it.copy(latitude = latitude.toString(), longitude = longitude.toString())
+                    }
+                    mapSiteId = null
+                    scope.launch {
+                        try {
+                            val match = api.locate(latitude, longitude)
+                            val path = match.path.orEmpty()
+                            val village = path.lastOrNull { it.level == "VILLAGE" }
+                            val currentSiteIndex = form.sites.indexOfFirst { it.id == site.id }
+                            val chosenVillage = form.sites.getOrNull(currentSiteIndex)?.village
+                            if (currentSiteIndex >= 0) {
+                                updateSite(currentSiteIndex) { current ->
+                                    if (current.village != null || village == null) current
+                                    else current.copy(
+                                        areas = current.areas + path.mapNotNull { area ->
+                                            area.level?.let { it to area }
+                                        },
+                                    )
+                                }
+                            }
+                            val resultMessage = when {
+                                village == null -> "No village was found for this pin. Choose the village manually."
+                                chosenVillage != null && chosenVillage.id != village.id ->
+                                    "This pin is in ${village.name}, but ${chosenVillage.name} is selected. Check the pin or village."
+                                chosenVillage != null && match.exact -> "Pin is within ${chosenVillage.name}."
+                                chosenVillage != null -> "The pin is near ${village.name}; ${chosenVillage.name} remains selected. Check the location."
+                                match.exact -> "Village: ${village.name}"
+                                else -> "Nearest village: ${village.name}. Check that it is right."
+                            }
+                            if (mapSiteId == null) locationMessage = resultMessage
+                        } catch (e: ResponseException) {
+                            if (mapSiteId == null) {
+                                locationMessage = "The pin is saved, but the village could not be checked (HTTP ${e.response.status.value})."
+                            }
+                        } catch (e: IOException) {
+                            if (mapSiteId == null) locationMessage = "The pin is saved. The village will be checked when the phone is online."
+                        } catch (e: SerializationException) {
+                            if (mapSiteId == null) locationMessage = "The pin is saved, but the server returned location data the app could not read."
+                        }
+                    }
+                }
+            },
+        )
+    }
 }
 
 @Composable
@@ -1228,6 +1318,7 @@ private fun SiteCard(
     onChange: ((SiteDraft) -> SiteDraft) -> Unit,
     onOpenSelect: (String) -> Unit,
     onRemove: () -> Unit,
+    onPin: () -> Unit,
 ) {
     RegCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1286,7 +1377,13 @@ private fun SiteCard(
                 placeholder = "30.061900",
             )
         }
-        Text("Pin the exact spot to save its coordinates: from a GPS device or a map app, in decimal degrees.", fontSize = 12.sp, color = RegMuted)
+        RegSecondaryButton(
+            "Pin on map",
+            onPin,
+            Modifier.fillMaxWidth(),
+            enabled = site.village != null || site.latitude.toDoubleOrNull() != null,
+        )
+        Text("Pin the exact spot or enter coordinates from a GPS device, in decimal degrees.", fontSize = 12.sp, color = RegMuted)
         site.village?.centre?.let { centre ->
             RegSecondaryButton(
                 "Use the centre of ${site.village?.name}",

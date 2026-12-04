@@ -69,6 +69,9 @@ class MworoziHttpApi(
             parameter("lng", lng.toString())
         }.body()
 
+    suspend fun boundary(id: Int): kotlinx.serialization.json.JsonObject =
+        client.get(endpoint("locations/$id/boundary")).body()
+
     suspend fun createRegistration(body: CreateRegistrationDto): RegistrationResultDto =
         client.post(endpoint("registrations")) {
             contentType(ContentType.Application.Json)

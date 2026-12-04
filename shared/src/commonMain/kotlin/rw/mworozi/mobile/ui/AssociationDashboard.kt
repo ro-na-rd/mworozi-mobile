@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,11 +19,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -86,6 +89,7 @@ fun AssociationDashboardScreen(
     /** Opens the registrations waiting for review (approve or reject); null when looking in read-only. */
     onReview: (() -> Unit)? = null,
     onManageAnchors: (() -> Unit)? = null,
+    onOpenMap: (() -> Unit)? = null,
 ) {
     val d = state.data
     var query by remember { mutableStateOf("") }
@@ -178,6 +182,9 @@ fun AssociationDashboardScreen(
                     DashMuted(t("No member site has valid map coordinates yet."))
                     } else {
                         DashMuted("${dashCount(districtPlaces.size)} " + t("records plotted"))
+                        if (onOpenMap != null) {
+                            DashButton(t("Open interactive map"), enabled = true, onClick = onOpenMap)
+                        }
                         if (selectedDistrict != null) {
                             DashLink(t("All districts")) { selectedDistrict = null }
                         }
@@ -256,6 +263,98 @@ fun AssociationDashboardScreen(
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 DashButton(if (state.loading) t("Loading…") else t("Refresh"), enabled = !state.loading, onClick = onRefresh)
                 if (state.fromCache) DashMuted(t("Saved on this phone. It updates when the phone is online."))
+            }
+        }
+    }
+}
+
+@Composable
+fun AssociationMapPage(data: AssociationOverviewDto, onBack: () -> Unit) {
+    val places = data.locations.orEmpty().filter { it.hasCoordinates() }
+    val districts = places.map(::gisDistrict).distinct().sorted()
+    var district by remember { mutableStateOf<String?>(null) }
+    var selectedId by remember { mutableStateOf<String?>(null) }
+    var satellite by remember { mutableStateOf(false) }
+    val visible = places.filter { district == null || gisDistrict(it) == district }
+    val selected = visible.firstOrNull { it.siteId == selectedId }
+
+    Column(Modifier.fillMaxSize().background(Color.White)) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            TextButton(onClick = onBack) { Text("← " + t("Back"), color = D3Navy) }
+            Text(t("GIS & mapping"), fontWeight = FontWeight.SemiBold, color = D3Ink)
+        }
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            FilterChip(
+                selected = district == null,
+                onClick = { district = null; selectedId = null },
+                label = { Text(t("All districts")) },
+            )
+            districts.forEach { name ->
+                FilterChip(
+                    selected = district == name,
+                    onClick = { district = name; selectedId = null },
+                    label = { Text(name) },
+                )
+            }
+            FilterChip(
+                selected = satellite,
+                onClick = { satellite = !satellite },
+                label = { Text(if (satellite) t("Map") else t("Satellite")) },
+            )
+        }
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            GeoMapView(
+                modifier = Modifier.fillMaxSize(),
+                center = selected?.let { GeoCoordinate(it.latitude, it.longitude) },
+                satellite = satellite,
+                markers = visible.map { location ->
+                    GeoMapMarker(
+                        id = location.siteId,
+                        title = location.name,
+                        latitude = location.latitude,
+                        longitude = location.longitude,
+                        subtitle = listOfNotNull(location.owner, gisDistrict(location)).joinToString(" · "),
+                    )
+                },
+                outline = emptyList(),
+                onCoordinateSelected = {},
+                onMarkerSelected = { selectedId = it },
+            )
+            Text(
+                if (satellite) "Imagery © Esri" else "Map data © OpenStreetMap contributors",
+                modifier = Modifier.align(Alignment.BottomStart).padding(8.dp)
+                    .background(Color.White.copy(alpha = 0.88f), RoundedCornerShape(4.dp)).padding(4.dp),
+                fontSize = 10.sp,
+                color = D3Muted,
+            )
+            Text(
+                "${dashCount(visible.size)} " + t("sites"),
+                modifier = Modifier.align(Alignment.TopEnd).padding(12.dp)
+                    .background(Color.White.copy(alpha = 0.92f), RoundedCornerShape(8.dp)).padding(8.dp),
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                color = D3Ink,
+            )
+        }
+        selected?.let { location ->
+            Column(
+                Modifier.fillMaxWidth().background(Color(0xFFFAFAFA)).padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(location.name, fontWeight = FontWeight.SemiBold, color = D3Ink)
+                Text(
+                    listOfNotNull(location.owner, location.roleTitle, location.production, gisDistrict(location), location.sector)
+                        .joinToString(" · "),
+                    color = D3Muted,
+                    fontSize = 12.sp,
+                )
+                Text("${decimal4(location.latitude)}, ${decimal4(location.longitude)}", color = D3Muted, fontSize = 12.sp)
             }
         }
     }

@@ -17,8 +17,10 @@ material sharing, existing-vet onboarding and provider access controls. Android 
 administrators now enter the shared management UI after sign-in. The shared UI also supports report-run history and
 report generation. Association administrators can check and import Excel member lists, edit association lists and
 production rules, and send or assign service requests to eligible providers. The GIS panel filters valid member-site
-coordinates by district and opens selected sites in OpenStreetMap; beekeeper dashboards can look up a honey batch's
-trace. The iOS app target uses this same Kotlin UI and shared offline queues.
+coordinates by district and opens an interactive map with site details and map/satellite layers; registration lets a
+farmer pin a site, use the device location, or enter coordinates. Both use OpenStreetMap tiles and Esri World Imagery
+with attribution. Beekeeper dashboards can look up a honey batch's trace. The iOS app target uses this same Kotlin UI
+and shared offline queues.
 
 System administrators can manage associations, unions and cooperatives using the backend's directory API: add, edit,
 turn off or delete records, with deletion offered only when there are no members or administrators. An audit-log
@@ -50,6 +52,9 @@ The main Android flow saves each registration to its Room outbox first, then Wor
 is available. The shared flow saves to a platform preference-backed outbox and syncs when the shared screen is open.
 Reference data is cached after it has loaded successfully, so connect once before relying on either flow offline.
 The shared wizard supports multiple sites and caches village choices as they are browsed.
+Map tiles require an internet connection. Current-location access is requested only when the user chooses that
+action. Coordinates stay with the registration draft; if the phone cannot resolve the village while offline, the
+user can select the administrative area manually and the backend checks the submitted location.
 
 The backend does not yet provide an idempotency key for `POST /registrations`. If a send is interrupted and the
 server may already have accepted it, the app marks it for a portal check instead of blindly resending it.
