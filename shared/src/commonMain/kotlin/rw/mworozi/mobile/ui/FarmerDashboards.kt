@@ -117,6 +117,7 @@ fun FarmerDashboardScreen(
     var page by remember(farm.id) { mutableStateOf<JsonObject?>(null) }
     var traceCode by remember(farm.id) { mutableStateOf("") }
     var traceState by remember(farm.id) { mutableStateOf(TraceLookupState()) }
+    var traceRequestId by remember(farm.id) { mutableStateOf(0) }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(farm.id, refresh) {
@@ -129,10 +130,7 @@ fun FarmerDashboardScreen(
             r.value
         } catch (e: ResponseException) {
             when (e.response.status.value) {
-                401 -> {
-                    traceState = TraceLookupState(message = t("Your session has ended. Sign in again."))
-                    onSessionEnded()
-                }
+                401 -> onSessionEnded()
                 403 -> message = t("This farm is waiting for approval. Its dashboard opens once it is approved.")
                 404 -> message = t("This farm is not found. It may have been removed.")
                 else -> message = t("The server is not available. Try again later.")
@@ -167,21 +165,29 @@ fun FarmerDashboardScreen(
     fun lookupHoneyTrace() {
         val code = traceCode.trim()
         if (code.isBlank() || traceState.loading) return
+        traceRequestId += 1
+        val requestId = traceRequestId
         traceState = TraceLookupState(loading = true)
         scope.launch {
+            fun updateIfCurrent(state: TraceLookupState) {
+                if (traceRequestId == requestId) traceState = state
+            }
             try {
-                traceState = TraceLookupState(value = api.honeyTrace(code))
+                updateIfCurrent(TraceLookupState(value = api.honeyTrace(code)))
             } catch (e: ResponseException) {
                 when (e.response.status.value) {
-                    401 -> onSessionEnded()
-                    403 -> traceState = TraceLookupState(message = t("Your account cannot view this trace."))
-                    404 -> traceState = TraceLookupState(message = t("Trace not found."))
-                    else -> traceState = TraceLookupState(message = t("Could not load trace. Try again later."))
+                    401 -> {
+                        updateIfCurrent(TraceLookupState(message = t("Your session has ended. Sign in again.")))
+                        onSessionEnded()
+                    }
+                    403 -> updateIfCurrent(TraceLookupState(message = t("Your account cannot view this trace.")))
+                    404 -> updateIfCurrent(TraceLookupState(message = t("Trace not found.")))
+                    else -> updateIfCurrent(TraceLookupState(message = t("Could not load trace. Try again later.")))
                 }
             } catch (e: IOException) {
-                traceState = TraceLookupState(message = t("Connect to the internet to trace this batch."))
+                updateIfCurrent(TraceLookupState(message = t("Connect to the internet to trace this batch.")))
             } catch (e: SerializationException) {
-                traceState = TraceLookupState(message = t("The server sent an answer the app does not understand."))
+                updateIfCurrent(TraceLookupState(message = t("The server sent an answer the app does not understand.")))
             }
         }
     }
@@ -214,6 +220,7 @@ fun FarmerDashboardScreen(
                     traceState = traceState,
                     onTraceCodeChange = { code ->
                         traceCode = code
+                        traceRequestId += 1
                         traceState = TraceLookupState()
                     },
                     onTrace = ::lookupHoneyTrace,
