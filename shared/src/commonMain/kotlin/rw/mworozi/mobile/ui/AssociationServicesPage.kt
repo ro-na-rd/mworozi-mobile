@@ -14,6 +14,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -37,9 +38,11 @@ import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.JsonObject
 import rw.mworozi.mobile.net.AssociationMaterialDto
 import rw.mworozi.mobile.net.AddExistingAssociationVetDto
+import rw.mworozi.mobile.net.AssociationAudienceDto
 import rw.mworozi.mobile.net.PauseAssociationVetDto
 import rw.mworozi.mobile.net.AssociationServicesDto
 import rw.mworozi.mobile.net.MworoziHttpApi
+import rw.mworozi.mobile.net.ShareAssociationMaterialDto
 
 private val ServicesInk = Color(0xFF09090B)
 private val ServicesMuted = Color(0xFF71717A)
@@ -67,6 +70,14 @@ internal fun AssociationServicesPage(
     var pauseReason by remember { mutableStateOf("") }
     var pauseUntil by remember { mutableStateOf("") }
     var existingVetIdentifier by remember { mutableStateOf("") }
+    var audiences by remember { mutableStateOf<List<AssociationAudienceDto>>(emptyList()) }
+    var audiencesLoading by remember { mutableStateOf(false) }
+    var audiencesError by remember { mutableStateOf<String?>(null) }
+    var selectedMaterialId by remember { mutableStateOf<String?>(null) }
+    var selectedAudience by remember { mutableStateOf("") }
+    var sharingMaterialId by remember { mutableStateOf<String?>(null) }
+    var shareMessage by remember { mutableStateOf<String?>(null) }
+    var shareError by remember { mutableStateOf<String?>(null) }
 
     fun refresh() {
         scope.launch {
@@ -99,6 +110,26 @@ internal fun AssociationServicesPage(
                 materialsLoading = false
             }
         }
+        if (canManage) {
+            scope.launch {
+                audiencesLoading = true
+                audiencesError = null
+                try {
+                    audiences = api.associationCommunication().audiences
+                    if (audiences.none { it.value == selectedAudience }) {
+                        selectedAudience = audiences.firstOrNull()?.value.orEmpty()
+                    }
+                } catch (e: ResponseException) {
+                    audiencesError = "Could not load sharing audiences (HTTP ${e.response.status.value})."
+                } catch (e: IOException) {
+                    audiencesError = "No connection. Reconnect and try again."
+                } catch (e: SerializationException) {
+                    audiencesError = "The server returned audience data the app could not read."
+                } finally {
+                    audiencesLoading = false
+                }
+            }
+        }
     }
 
     fun performVetAction(vetId: String, successMessage: String, action: suspend () -> Unit) {
@@ -121,6 +152,34 @@ internal fun AssociationServicesPage(
                 vetActionError = "The server returned provider data the app could not read."
             } finally {
                 busyVetId = null
+            }
+        }
+    }
+
+    fun shareMaterial(materialId: String) {
+        if (selectedAudience.isBlank()) {
+            shareError = "Choose a member group before sharing this material."
+            return
+        }
+        scope.launch {
+            sharingMaterialId = materialId
+            shareError = null
+            shareMessage = null
+            try {
+                api.shareAssociationMaterial(
+                    materialId,
+                    ShareAssociationMaterialDto(selectedAudience),
+                )
+                shareMessage = "Material shared with the selected member group."
+                selectedMaterialId = null
+            } catch (e: ResponseException) {
+                shareError = "Could not share this material (HTTP ${e.response.status.value})."
+            } catch (e: IOException) {
+                shareError = "No connection. Reconnect and try again."
+            } catch (e: SerializationException) {
+                shareError = "The server returned an unexpected response while sharing."
+            } finally {
+                sharingMaterialId = null
             }
         }
     }
@@ -386,17 +445,93 @@ internal fun AssociationServicesPage(
         }
         materialsError?.let { item { ErrorLine(it) { refresh() } } }
         item { Text("Extension materials", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = ServicesInk) }
+        shareMessage?.let { item { Text(it, color = Color(0xFF087443), fontSize = 14.sp) } }
+        shareError?.let {
+            item {
+                Column {
+                    Text(it, fontSize = 13.sp, color = Color(0xFFB91C1C))
+                    TextButton(onClick = { shareError = null }) { Text("Dismiss") }
+                }
+            }
+        }
+        audiencesError?.let { item { ErrorLine(it) { refresh() } } }
         if (materialsLoading && materials.isEmpty()) {
             item { CircularProgressIndicator() }
         } else if (materials.isEmpty() && materialsError == null) {
             item { Text("No extension materials are available.", fontSize = 14.sp, color = ServicesMuted) }
         }
         items(materials, key = { it.id }) { material ->
-            InfoCard(
-                material.title.ifBlank { material.topic.ifBlank { "Extension material" } },
-                listOfNotNull(material.kind.takeIf(String::isNotBlank), material.topic.takeIf(String::isNotBlank), material.url.takeIf(String::isNotBlank))
-                    .joinToString(" · "),
-            )
+            Card(shape = RoundedCornerShape(10.dp)) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(7.dp),
+                ) {
+                    Text(
+                        material.title.ifBlank { material.topic.ifBlank { "Extension material" } },
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = ServicesInk,
+                    )
+                    Text(
+                        listOfNotNull(
+                            material.kind.takeIf(String::isNotBlank),
+                            material.topic.takeIf(String::isNotBlank),
+                            material.url.takeIf(String::isNotBlank),
+                        ).joinToString(" · "),
+                        fontSize = 13.sp,
+                        color = ServicesMuted,
+                    )
+                    if (canManage) {
+                        if (selectedMaterialId == material.id) {
+                            if (audiencesLoading) {
+                                CircularProgressIndicator()
+                            } else if (audiences.isEmpty()) {
+                                Text("No member groups are available to share with.", fontSize = 13.sp, color = ServicesMuted)
+                            } else {
+                                Text("Share with", fontSize = 13.sp, color = ServicesMuted)
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    audiences.forEach { audience ->
+                                        FilterChip(
+                                            selected = selectedAudience == audience.value,
+                                            onClick = { selectedAudience = audience.value },
+                                            label = { Text("${audience.label} (${audience.members})") },
+                                            enabled = sharingMaterialId != material.id,
+                                        )
+                                    }
+                                }
+                                OutlinedButton(
+                                    onClick = { shareMaterial(material.id) },
+                                    enabled = sharingMaterialId == null && selectedAudience.isNotBlank(),
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    if (sharingMaterialId == material.id) CircularProgressIndicator()
+                                    else Text("Send material")
+                                }
+                            }
+                            TextButton(
+                                onClick = {
+                                    selectedMaterialId = null
+                                    shareError = null
+                                },
+                                enabled = sharingMaterialId != material.id,
+                            ) { Text("Cancel") }
+                        } else {
+                            OutlinedButton(
+                                onClick = {
+                                    selectedMaterialId = material.id
+                                    shareError = null
+                                    shareMessage = null
+                                },
+                                enabled = sharingMaterialId == null,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) { Text("Share with members") }
+                        }
+                    }
+                }
+            }
         }
         if (servicesLoading && services == null) {
             item { CircularProgressIndicator() }

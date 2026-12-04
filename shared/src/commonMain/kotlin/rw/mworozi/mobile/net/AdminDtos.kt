@@ -403,6 +403,9 @@ data class AssociationMaterialDto(
 )
 
 @Serializable
+data class ShareAssociationMaterialDto(val audience: String)
+
+@Serializable
 data class AdminReportRunDto(
     val id: String = "",
     val kind: String = "",

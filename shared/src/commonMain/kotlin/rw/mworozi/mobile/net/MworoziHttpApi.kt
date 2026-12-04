@@ -366,6 +366,15 @@ class MworoziHttpApi(
     suspend fun associationMaterials(): List<AssociationMaterialDto> =
         client.get(endpoint("admin/association/materials")).body()
 
+    suspend fun shareAssociationMaterial(
+        materialId: String,
+        body: ShareAssociationMaterialDto,
+    ): ApiTextResponse =
+        client.post(endpoint("admin/association/materials/$materialId/share")) {
+            contentType(ContentType.Application.Json)
+            setBody(body)
+        }.asTextResponse()
+
     suspend fun pauseAssociationVet(vetId: String, body: PauseAssociationVetDto) {
         client.post(endpoint("admin/association/vets/$vetId/pause")) {
             contentType(ContentType.Application.Json)

@@ -71,6 +71,14 @@ class AssociationOperationsDtoTest {
     }
 
     @Test
+    fun serializesMaterialAudienceSelection() {
+        assertEquals(
+            """{"audience":"ROLE:farmer"}""",
+            MworoziJson.encodeToString(ShareAssociationMaterialDto("ROLE:farmer")),
+        )
+    }
+
+    @Test
     fun readsCommunicationRecipientsAndNotifications() {
         val communication = MworoziJson.decodeFromString<AssociationCommunicationDto>(
             """{"audiences":[{"value":"ROLE:farmer","label":"Farmers","members":24}],"messages":[{"title":"Meeting","body":"Friday"}],"sentToday":1,"perDay":10}""",
