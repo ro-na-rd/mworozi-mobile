@@ -11,17 +11,20 @@ import androidx.compose.runtime.setValue
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.usePinned
+import platform.Foundation.create
 import platform.Foundation.NSData
 import platform.Foundation.NSFileManager
 import platform.Foundation.NSTemporaryDirectory
 import platform.Foundation.NSURL
+import platform.Foundation.dataWithContentsOfFile
 import platform.UIKit.UIActivityViewController
 import platform.UIKit.UIApplication
 import platform.UIKit.UIDocumentPickerDelegateProtocol
-import platform.UIKit.UIDocumentPickerModeImport
+import platform.UIKit.UIDocumentPickerMode.UIDocumentPickerModeImport
 import platform.UIKit.UIDocumentPickerViewController
 import platform.UIKit.UIViewController
 import platform.darwin.NSObject
+import platform.posix.memcpy
 
 @Composable
 actual fun ExcelFilePickerButton(
@@ -122,13 +125,23 @@ private class ExcelDocumentPickerDelegate(
             onError("No workbook was selected.")
             return
         }
-        val data = NSData.dataWithContentsOfURL(url)
-        if (data == null) {
-            onError("The selected workbook could not be read.")
+        val path = url.path
+        if (path == null) {
+            onError("The selected workbook path is unavailable.")
             return
         }
-        val fileName = url.lastPathComponent ?: "members.xlsx"
-        onPicked(PickedExcelFile(fileName, data.toByteArray()))
+        val accessed = url.startAccessingSecurityScopedResource()
+        try {
+            val data = NSData.dataWithContentsOfFile(path)
+            if (data == null) {
+                onError("The selected workbook could not be read.")
+                return
+            }
+            val fileName = url.lastPathComponent ?: "members.xlsx"
+            onPicked(PickedExcelFile(fileName, data.toByteArray()))
+        } finally {
+            if (accessed) url.stopAccessingSecurityScopedResource()
+        }
     }
 
     override fun documentPickerWasCancelled(controller: UIDocumentPickerViewController) = Unit
@@ -144,13 +157,13 @@ private fun activeViewController(): UIViewController? {
 
 @OptIn(ExperimentalForeignApi::class)
 private fun ByteArray.toNSData(): NSData =
-    usePinned { pinned -> NSData.create(bytes = pinned.addressOf(0), length = size.toULong()) }
+    usePinned { pinned -> NSData.create(pinned.addressOf(0), size.toULong()) }
 
 @OptIn(ExperimentalForeignApi::class)
 private fun NSData.toByteArray(): ByteArray {
     val bytes = ByteArray(length.toInt())
     if (bytes.isNotEmpty()) {
-        bytes.usePinned { pinned -> getBytes(pinned.addressOf(0), length) }
+        bytes.usePinned { pinned -> memcpy(pinned.addressOf(0), this.bytes, length) }
     }
     return bytes
 }
