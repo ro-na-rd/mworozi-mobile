@@ -21,6 +21,7 @@ import platform.CoreLocation.CLAuthorizationStatus
 import platform.CoreLocation.CLLocation
 import platform.CoreLocation.CLLocationCoordinate2DMake
 import platform.CoreLocation.CLLocationCoordinate2D
+import platform.CoreLocation.CLLocationCoordinate2DVar
 import platform.CoreLocation.CLLocationManager
 import platform.CoreLocation.CLLocationManagerDelegateProtocol
 import platform.CoreLocation.kCLAuthorizationStatusAuthorizedAlways
@@ -44,6 +45,9 @@ import platform.MapKit.MKTileOverlay
 import platform.MapKit.MKTileOverlayRenderer
 import platform.MapKit.MKOverlayProtocol
 import platform.MapKit.MKOverlayRenderer
+import platform.MapKit.addOverlay
+import platform.MapKit.overlays
+import platform.MapKit.removeOverlay
 import platform.UIKit.UITapGestureRecognizer
 import platform.UIKit.UIColor
 import platform.darwin.NSObject
@@ -146,7 +150,7 @@ actual fun GeoMapView(
             if (lastSatellite != satellite) {
                 map.overlays.filterIsInstance<MKTileOverlay>().forEach(map::removeOverlay)
                 val template = if (satellite) ESRI_TEMPLATE else OSM_TEMPLATE
-                val overlay = MKTileOverlay(URLTemplate = template).apply {
+                val overlay = MKTileOverlay(uRLTemplate = template).apply {
                     setCanReplaceMapContent(true)
                 }
                 map.addOverlay(overlay)
@@ -195,7 +199,7 @@ actual fun GeoMapView(
 }
 
 private fun List<GeoCoordinate>.toNativePolygon(): MKPolygon = memScoped {
-    val coordinates = allocArray<CLLocationCoordinate2D>(size)
+    val coordinates = allocArray<CLLocationCoordinate2DVar>(size)
     forEachIndexed { index, point ->
         coordinates[index].latitude = point.latitude
         coordinates[index].longitude = point.longitude
