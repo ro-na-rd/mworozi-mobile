@@ -203,8 +203,13 @@ jobs:
             fi
           } | tee -a "$GITHUB_STEP_SUMMARY"
 
+      # The optimised (release) link needs more than the 3 GB of gradle.properties: stop the daemon of the earlier
+      # steps, link with 5 GB, then stop it so the tests start with the usual settings.
       - name: Build iOS Kotlin framework
-        run: ./gradlew :shared:linkReleaseFrameworkIosSimulatorArm64
+        run: |
+          ./gradlew --stop
+          ./gradlew :shared:linkReleaseFrameworkIosSimulatorArm64 "-Dorg.gradle.jvmargs=-Xmx5g -Dfile.encoding=UTF-8"
+          ./gradlew --stop
 
       - name: Test shared Kotlin code
         run: |
