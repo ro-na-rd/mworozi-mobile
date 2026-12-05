@@ -17,9 +17,9 @@ android {
         versionCode = 1
         versionName = "0.1.0"
 
-        // The emulator reaches the PC's localhost through 10.0.2.2. For a physical phone, use the PC's LAN address.
-        // Emulator default. For a phone on the same Wi-Fi, build with -PapiBaseUrl=http://<PC-LAN-IP>:4001/api/v1/
-        buildConfigField("String", "API_BASE_URL", "\"${providers.gradleProperty("apiBaseUrl").getOrElse("http://10.0.2.2:4001/api/v1/")}\"")
+        // One backend: the live mworozi.rw API, the same one the web app uses. Only to try a backend on this PC,
+        // build with -PapiBaseUrl=http://10.0.2.2:4001/api/v1/ (emulator) or http://<PC-LAN-IP>:4001/api/v1/ (phone).
+        buildConfigField("String", "API_BASE_URL", "\"${providers.gradleProperty("apiBaseUrl").getOrElse("https://mworozi.rw/api/v1/")}\"")
         // The help desk, shown on every registration step. Set with -PhelpPhone=... and -PhelpEmail=...; empty hides the box.
         buildConfigField("String", "HELP_PHONE", "\"${providers.gradleProperty("helpPhone").getOrElse("")}\"")
         buildConfigField("String", "HELP_EMAIL", "\"${providers.gradleProperty("helpEmail").getOrElse("")}\"")

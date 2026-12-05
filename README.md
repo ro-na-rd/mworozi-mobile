@@ -83,18 +83,18 @@ server may already have accepted it, the app marks it for a portal check instead
 1. Install Android Studio (it brings the Android SDK and a JDK).
 2. Start the backend on port 4001 (see the backend README) and the database.
 3. Open this folder in Android Studio and let Gradle sync.
-4. Run on an emulator against the local backend, or build a debug APK against the live backend with
-   `.\gradlew.bat :app:assembleDebug -PapiBaseUrl=https://mworozi.rw/api/v1/`. For a physical phone using a local
-   backend, pass `-PapiBaseUrl=http://<PC-LAN-IP>:4001/api/v1/`. The release build uses the live backend.
+4. Every build uses the live backend `https://mworozi.rw/api/v1/`, the same one as the web app:
+   `.\gradlew.bat :app:assembleDebug`. Only to try a backend on this PC, pass
+   `-PapiBaseUrl=http://10.0.2.2:4001/api/v1/` (emulator) or `-PapiBaseUrl=http://<PC-LAN-IP>:4001/api/v1/` (phone).
 5. Run unit tests with `.\gradlew.bat testDebugUnitTest` on Windows or `./gradlew testDebugUnitTest` on macOS/Linux.
 6. To build the iOS app, use a Mac with Xcode, install XcodeGen, run `xcodegen generate --spec iosApp/project.yml`,
    then build the generated project in Xcode.
 
 ### Backend port and logs
 
-The app calls port **4001**. The backend's own default is 4000, so the backend's `.env` must contain `PORT=4001`.
-Run the backend in its own terminal, so its log is visible. For the emulator, the debug build reaches it at
-`http://10.0.2.2:4001/api/v1/`.
+This section is only for trying a backend on this PC (`-PapiBaseUrl=...`); the app normally uses mworozi.rw.
+The local backend listens on port **4001**. Its own default is 4000, so its `.env` must contain `PORT=4001`.
+Run the backend in its own terminal, so its log is visible. The emulator reaches it at `http://10.0.2.2:4001/api/v1/`.
 
 For local testing without email, blank the SMTP settings and enable dev codes. The backend then writes sign-in codes to
 its log. Never do this against the real database.
@@ -112,9 +112,10 @@ If the launcher shows "isn't responding", wait or force-stop it and reopen the a
 
 ### iPhone (Kotlin Multiplatform, iOS target)
 
-The iOS app reads its API address from `MWOROZI_API_BASE_URL` in `iosApp/project.yml`. While testing, use the PC's
-LAN address (`http://<PC-LAN-IP>:4001/api/v1/`). The iPhone must be on the same Wi-Fi, and Windows Firewall must allow
-inbound TCP 4001 on the Private network. Build the iOS app only on a Mac with Xcode (or from the macOS CI job).
+The iOS app reads its API address from `MWOROZI_API_BASE_URL` in `iosApp/project.yml`, set to
+`https://mworozi.rw/api/v1/` (the CI jobs use the same address). Only to try a backend on this PC, set it to
+`http://<PC-LAN-IP>:4001/api/v1/`; the iPhone must then be on the same Wi-Fi, and Windows Firewall must allow inbound
+TCP 4001 on the Private network. Build the iOS app only on a Mac with Xcode (or from the macOS CI job).
 
 To check that the phone can reach the backend, scan a QR code for `http://<PC-LAN-IP>:4001/docs` with the iPhone camera.
 
