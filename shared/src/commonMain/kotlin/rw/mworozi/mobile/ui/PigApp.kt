@@ -106,6 +106,13 @@ fun PigAppScreen(
     var pending by remember(farm.id) { mutableStateOf(readPending()) }
     var refresh by remember { mutableStateOf(0) }
     var screen by remember { mutableStateOf(PigScreen.HOME) }
+    // The farm's monthly reports (sent to the association), full screen over the app.
+    var reportsOpen by remember { mutableStateOf(false) }
+    if (reportsOpen) {
+        val reportsContext = remember(api, store, json) { AdminContext(api, store, json, onSessionEnded) }
+        ReportsLibraryPage(reportsContext, readOnly = false) { reportsOpen = false }
+        return
+    }
     var tab by remember { mutableStateOf(PigTab.HERD) }
     var group by remember { mutableStateOf<String?>(null) }
     var recordKind by remember { mutableStateOf<String?>(null) }
@@ -275,6 +282,7 @@ fun PigAppScreen(
                                 t2?.let { tab = it }
                             },
                             onSync = { refresh++ },
+                            onReports = { reportsOpen = true },
                         )
                     }
                 }
@@ -798,6 +806,7 @@ private fun LazyListScope.moreScreen(
     loading: Boolean,
     go: (PigScreen, PigTab?) -> Unit,
     onSync: () -> Unit,
+    onReports: () -> Unit,
 ) {
     item {
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).border(BorderStroke(1.dp, PigLine), RoundedCornerShape(12.dp)).background(Color.White)) {
@@ -806,6 +815,7 @@ private fun LazyListScope.moreScreen(
                 Triple(t("Breeding"), 0) { go(PigScreen.PIGS, PigTab.BREED) },
                 Triple(t("Sales and movements"), 0) { go(PigScreen.PIGS, PigTab.SALES) },
                 Triple(t("Government support"), 0) { go(PigScreen.PROGRAMMES, null) },
+                Triple(t("Monthly reports"), 0) { onReports() },
             ).forEachIndexed { i, (label, count, action) ->
                 if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(PigLine))
                 Row(Modifier.fillMaxWidth().clickable(onClick = action).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1192,6 +1202,13 @@ fun PoultryAppScreen(
     var pending by remember(farm.id) { mutableStateOf(readPending()) }
     var refresh by remember { mutableStateOf(0) }
     var screen by remember { mutableStateOf(BirdScreen.HOME) }
+    // The farm's monthly reports (sent to the association), full screen over the app.
+    var reportsOpen by remember { mutableStateOf(false) }
+    if (reportsOpen) {
+        val reportsContext = remember(api, store, json) { AdminContext(api, store, json, onSessionEnded) }
+        ReportsLibraryPage(reportsContext, readOnly = false) { reportsOpen = false }
+        return
+    }
     var flock by remember { mutableStateOf<String?>(null) }
     var recordKind by remember { mutableStateOf<String?>(null) }
     var eggHouse by remember { mutableStateOf<String?>(null) }
@@ -1345,7 +1362,7 @@ fun PoultryAppScreen(
                         })
                         BirdScreen.PROGRAMMES -> programmesScreen()
                         BirdScreen.MORE -> birdMore(farm, layer, alerts.size, pending.size, fromCache, loading, d,
-                            go = { screen = it }, onSync = { refresh++ })
+                            go = { screen = it }, onSync = { refresh++ }, onReports = { reportsOpen = true })
                     }
                 }
             }
@@ -1779,6 +1796,7 @@ private fun LazyListScope.birdMore(
     d: BirdData,
     go: (BirdScreen) -> Unit,
     onSync: () -> Unit,
+    onReports: () -> Unit,
 ) {
     item {
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color.White)) {
@@ -1786,6 +1804,7 @@ private fun LazyListScope.birdMore(
                 add(Triple(t("Alerts"), alerts) { go(BirdScreen.ALERTS) })
                 if (layer) add(Triple(t("Egg production"), 0) { go(BirdScreen.EGGS) })
                 add(Triple(t("Government support"), 0) { go(BirdScreen.PROGRAMMES) })
+                add(Triple(t("Monthly reports"), 0) { onReports() })
             }.forEachIndexed { i, (label, count, action) ->
                 if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(PigLine))
                 Row(Modifier.fillMaxWidth().clickable(onClick = action).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {

@@ -146,7 +146,13 @@ class RegistrationViewModel(private val container: AppContainer) : ViewModel() {
                     }
                     return@launch
                 }
-                serverMessage(response.errorBody()?.string()) ?: t("The member could not be checked. Try again.")
+                val body = response.errorBody()?.string()
+                // A server without the member check (the live one, until it is deployed) answers "Cannot POST …".
+                if (response.code() == 404 && body.orEmpty().contains("Cannot POST")) {
+                    t("Your association checks your member number after you register. You can continue.")
+                } else {
+                    serverMessage(body) ?: t("The member could not be checked. Try again.")
+                }
             } catch (e: IOException) {
                 t("No connection. Check the member number when the phone is online.")
             }

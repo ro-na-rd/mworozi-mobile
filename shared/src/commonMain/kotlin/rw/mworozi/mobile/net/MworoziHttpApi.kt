@@ -250,14 +250,6 @@ class MworoziHttpApi(
         }
     }
 
-    /** Adds one member to the signed-in association after the person has given consent. */
-    suspend fun addAssociationMember(body: AddMemberDto, consent: Boolean): ImportResultDto =
-        client.post(endpoint("admin/association/members")) {
-            parameter("consent", consent)
-            contentType(ContentType.Application.Json)
-            setBody(body)
-        }.body()
-
     suspend fun associationMemberImportTemplate(): ByteArray =
         client.get(endpoint("admin/association/import/template")).body()
 
@@ -479,15 +471,8 @@ class MworoziHttpApi(
             setBody(body)
         }.body()
 
-    suspend fun myNotifications(): MyNotificationsDto =
-        client.get(endpoint("me/notifications")).body()
-
     suspend fun markNotificationRead(id: String) {
         client.post(endpoint("me/notifications/$id/read"))
-    }
-
-    suspend fun markAllNotificationsRead() {
-        client.post(endpoint("me/notifications/read-all"))
     }
 
     /** The association's anchor farmers. */
@@ -596,6 +581,12 @@ class MworoziHttpApi(
     }
 
     private fun endpoint(path: String): String = apiBase + path
+
+    /** The HTTP client, for calls declared as extension functions in other files (one file per feature area). */
+    internal val http: HttpClient get() = client
+
+    /** The full URL of an API [path] such as "national/dashboard", for those extension functions. */
+    internal fun url(path: String): String = endpoint(path)
 
     private fun excelFileForm(fileName: String, bytes: ByteArray) = formData {
         val safeName = fileName.substringAfterLast('/').substringAfterLast('\\')

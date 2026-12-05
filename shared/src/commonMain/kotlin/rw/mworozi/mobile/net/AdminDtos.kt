@@ -526,8 +526,17 @@ data class NewAssociationUserDto(
 @Serializable
 data class ChangeAssociationAccessDto(val access: String)
 
+/** Body of POST /admin/members/{reference}/reveal-national-id: the administrator's own password. */
+@Serializable
+data class RevealRequestDto(val password: String)
+
+/** The full national ID, shown after the password is given. */
+@Serializable
+data class RevealedDto(val nationalId: String? = null)
+
+/** The answer to adding one member: added, or the reasons it was not. */
 /**
- * One member added by hand, as the import's columns. Dates are YYYY-MM-DD here; the server checks every field
+ * One member added by hand (the native Android admin screens; the shared app adds members through the import), as the import's columns. Dates are YYYY-MM-DD here; the server checks every field
  * with the same rules as an imported row.
  */
 @Serializable
@@ -549,15 +558,6 @@ data class AddMemberDto(
     val memberId: String = "",
 )
 
-/** Body of POST /admin/members/{reference}/reveal-national-id: the administrator's own password. */
-@Serializable
-data class RevealRequestDto(val password: String)
-
-/** The full national ID, shown after the password is given. */
-@Serializable
-data class RevealedDto(val nationalId: String? = null)
-
-/** The answer to adding one member: added, or the reasons it was not. */
 @Serializable
 data class ImportActivationDto(val name: String = "", val phone: String? = null, val email: String? = null, val link: String = "")
 
@@ -685,6 +685,8 @@ data class AdminAssociationDto(
     val code: String = "",
     val name: String = "",
     val shortName: String? = null,
+    /** piggery, poultry or apiculture. */
+    val category: String? = null,
 )
 
 @Serializable

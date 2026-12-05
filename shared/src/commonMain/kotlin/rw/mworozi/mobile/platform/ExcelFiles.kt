@@ -2,6 +2,9 @@ package rw.mworozi.mobile.platform
 
 import androidx.compose.runtime.Composable
 
+const val EXCEL_MIME_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+const val PDF_MIME_TYPE = "application/pdf"
+
 data class PickedExcelFile(
     val fileName: String,
     val bytes: ByteArray,
@@ -23,4 +26,6 @@ expect fun SaveExcelFileButton(
     bytes: ByteArray,
     onSaved: () -> Unit,
     onError: (String) -> Unit,
+    /** The file's type; Android shows it in the save dialog. iOS shares the file whatever its type. */
+    mimeType: String = EXCEL_MIME_TYPE,
 )

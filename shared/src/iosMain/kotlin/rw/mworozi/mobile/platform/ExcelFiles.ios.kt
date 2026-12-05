@@ -77,6 +77,7 @@ actual fun SaveExcelFileButton(
     bytes: ByteArray,
     onSaved: () -> Unit,
     onError: (String) -> Unit,
+    mimeType: String,
 ) {
     val currentBytes by rememberUpdatedState(bytes)
     val currentOnSaved by rememberUpdatedState(onSaved)
@@ -96,7 +97,7 @@ actual fun SaveExcelFileButton(
                 attributes = null,
             )
             if (!written) {
-                currentOnError("The template could not be prepared for saving.")
+                currentOnError("The file could not be prepared for saving.")
                 return@OutlinedButton
             }
             val share = UIActivityViewController(

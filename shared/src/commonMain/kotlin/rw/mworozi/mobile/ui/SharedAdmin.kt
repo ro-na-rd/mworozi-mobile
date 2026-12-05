@@ -83,7 +83,6 @@ import rw.mworozi.mobile.net.AnchorFarmerDto
 import rw.mworozi.mobile.net.AssociationOverviewDto
 import rw.mworozi.mobile.net.AuthMeDto
 import rw.mworozi.mobile.net.AuthRoleDto
-import rw.mworozi.mobile.net.AddMemberDto
 import rw.mworozi.mobile.net.AdminAreaDto
 import rw.mworozi.mobile.net.AnchorCandidateDto
 import rw.mworozi.mobile.net.AnchorScopeDto
@@ -101,12 +100,12 @@ import rw.mworozi.mobile.net.SwitchRoleDto
 // AdminAssociations.kt): a bottom bar with Dashboard, Review, Members and More. Every answer from the server is saved
 // on the phone, so the last one shows when the phone is offline.
 
-private val AdminInk = Color(0xFF09090B)
-private val AdminMuted = Color(0xFF71717A)
-private val AdminLine = Color(0xFFE4E4E7)
-private val AdminBlue = Color(0xFF0789CF)
-private val AdminTileBackground = Color(0xFFFAFAFA)
-private val AdminCardShape = RoundedCornerShape(12.dp)
+internal val AdminInk = Color(0xFF09090B)
+internal val AdminMuted = Color(0xFF71717A)
+internal val AdminLine = Color(0xFFE4E4E7)
+internal val AdminBlue = Color(0xFF0789CF)
+internal val AdminTileBackground = Color(0xFFFAFAFA)
+internal val AdminCardShape = RoundedCornerShape(12.dp)
 
 private const val TAB_DASHBOARD = 0
 private const val TAB_REVIEW = 1
@@ -114,7 +113,10 @@ private const val TAB_MEMBERS = 2
 private const val TAB_MORE = 3
 
 /** The scope of an association a system administrator looks into, read-only: "view:<code>". Else a role id. */
-private const val VIEW_PREFIX = "view:"
+internal const val VIEW_PREFIX = "view:"
+
+/** A page listed on the More tab: its [id] (what opens it), [title] and a one-line [description]. */
+internal data class AdminPageLink(val id: String, val title: String, val description: String)
 
 private const val SAVED_NOTE = "Saved on this phone. It updates when the phone is online."
 
@@ -125,7 +127,7 @@ private const val ADMIN_CACHE_INDEX = "admin.cache.index"
 private const val ADMIN_ME_KEY = "admin.me"
 
 /** Fetches with [cached] and remembers the key, so [clearAdminCache] can remove the copy at sign-out. */
-private suspend fun <T> adminCached(
+internal suspend fun <T> adminCached(
     store: KeyValueStore,
     json: Json,
     key: String,
@@ -150,14 +152,14 @@ internal fun clearAdminCache(store: KeyValueStore) {
 
 // ---------- loading one thing from the server, or from the copy on this phone ----------
 
-private class AdminContext(
+internal class AdminContext(
     val api: MworoziHttpApi,
     val store: KeyValueStore,
     val json: Json,
     val onSessionEnded: () -> Unit,
 )
 
-private data class LoadState<T>(
+internal data class LoadState<T>(
     val loading: Boolean = true,
     val value: T? = null,
     val fromCache: Boolean = false,
@@ -166,7 +168,7 @@ private data class LoadState<T>(
     val notAllowed: Boolean = false,
 )
 
-private class AdminLoad<T>(
+internal class AdminLoad<T>(
     private val context: AdminContext,
     private val key: String,
     private val serializer: KSerializer<T>,
@@ -207,7 +209,7 @@ private class AdminLoad<T>(
 }
 
 @Composable
-private fun <T> rememberAdminLoad(
+internal fun <T> rememberAdminLoad(
     context: AdminContext,
     key: String,
     serializer: KSerializer<T>,
@@ -254,7 +256,7 @@ internal fun SharedAdminHome(
     ) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if (openPage == "add-member") {
-                AddAssociationMemberScreen(context.api) { openPage = null }
+                AssociationAddMemberPage(context, me) { openPage = null }
             } else if (openPage == "anchors") {
                 AnchorManagementScreen(context.api) { openPage = null }
             } else when (tab) {
@@ -265,6 +267,18 @@ internal fun SharedAdminHome(
                     val ownAssociation = me.adminRole == "ASSOCIATION_ADMIN"
                     val ownScope = me.activeRoleId ?: "own"
                     when {
+                        // The association's own value-chain lists, with their row actions (suspend, activation links…).
+                        scope == null && ownAssociation && list != null -> AssociationOperationsPage(
+                            context = context,
+                            me = me,
+                            kind = list.first,
+                            title = list.second,
+                            onBack = { openedList = null },
+                            onOpenMember = { reference ->
+                                openMember = reference
+                                tab = TAB_MEMBERS
+                            },
+                        )
                         (scope != null || ownAssociation) && list != null -> SectorListScreen(
                             context = context,
                             scope = scope ?: ownScope,
@@ -286,6 +300,15 @@ internal fun SharedAdminHome(
                             onReview = if (me.access != "VIEWER") ({ tab = TAB_REVIEW }) else null,
                             onManageAnchors = if (me.access != "VIEWER") ({ openPage = "anchors" }) else null,
                         )
+                        me.adminRole == "NATIONAL_ADMIN" -> NationalDashboardScreen(
+                            context = context,
+                            me = me,
+                            onOpenPage = { page ->
+                                // The dashboard's tiles open the national pages on the More tab.
+                                openPage = page
+                                tab = TAB_MORE
+                            },
+                        )
                         else -> DashboardScreen(
                             context = context,
                             me = me,
@@ -294,7 +317,10 @@ internal fun SharedAdminHome(
                         )
                     }
                 }
-                TAB_REVIEW, TAB_MEMBERS -> {
+                TAB_REVIEW, TAB_MEMBERS -> if (me.adminRole == "NATIONAL_ADMIN") {
+                    // RAB decides registrations of farmers outside an association, and manages those farmers.
+                    if (tab == TAB_REVIEW) NationalRegistrationsScreen(context, me) else NationalFarmersScreen(context, me)
+                } else {
                     val opened = openMember
                     if (opened != null) {
                         MemberReviewScreen(
@@ -304,6 +330,7 @@ internal fun SharedAdminHome(
                             canManageMembers = me.adminRole == "ASSOCIATION_ADMIN" && me.access != "VIEWER",
                             onBack = { openMember = null },
                             onDecided = {},
+                            onSessionEnded = context.onSessionEnded,
                         )
                     } else if (tab == TAB_REVIEW) {
                         MembersScreen(
@@ -332,7 +359,6 @@ internal fun SharedAdminHome(
                 }
                 else -> when (openPage) {
                     "invitations" -> InvitationsPage(context, me) { openPage = null }
-                    "administrators" -> AdministratorsScreen(context.api) { openPage = null }
                     "cooperatives" -> AssociationCooperativesPage(context.api) { openPage = null }
                     "association-users" -> AssociationUsersScreen(context.api) { openPage = null }
                     "vet-requests" -> AssociationVetRequestsPage(
@@ -366,13 +392,37 @@ internal fun SharedAdminHome(
                         onOpenVetRequests = { openPage = "vet-requests" },
                         onOpenTrainings = { openPage = "trainings" },
                     )
-                    "reports" -> AdminReportsPage(
+                    "reports" -> ReportsLibraryPage(
+                        context = context,
+                        readOnly = me.access == "VIEWER",
+                        onBack = { openPage = null },
+                    )
+                    "report-runs" -> AdminReportsPage(
                         api = context.api,
                         canManage = me.access != "VIEWER",
                         onBack = { openPage = null },
                     )
-                    "notifications" -> MyNotificationsPage(context.api) { openPage = null }
-                    else -> MoreScreen(me = me, onSignOut = onSignOut, onOpenPage = { openPage = it })
+                    "account" -> AdminAccountPage(context, me) { openPage = null }
+                    "notifications" -> MyNotificationsPage(context) { openPage = null }
+                    else -> {
+                        val page = openPage
+                        if (page != null && isRolePage(me, page)) {
+                            RolePage(
+                                context = context,
+                                me = me,
+                                page = page,
+                                onOpenPage = { openPage = it },
+                                onBack = { openPage = null },
+                                onOpenMember = { reference ->
+                                    openMember = reference
+                                    openPage = null
+                                    tab = TAB_MEMBERS
+                                },
+                            )
+                        } else {
+                            MoreScreen(me = me, onSignOut = onSignOut, onOpenPage = { openPage = it })
+                        }
+                    }
                 }
             }
         }
@@ -1043,7 +1093,7 @@ private fun SectorListScreen(
 }
 
 @Composable
-private fun ViewingNote() {
+internal fun ViewingNote() {
     Box(
         Modifier
             .fillMaxWidth()
@@ -1120,112 +1170,6 @@ private fun MembersScreen(
             items(list) { member -> MemberCard(member) { onOpen(member.reference) } }
         }
         item { RefreshButton(state.loading) { members.refresh() } }
-    }
-}
-
-@Composable
-private fun AddAssociationMemberScreen(api: MworoziHttpApi, onBack: () -> Unit) {
-    val scope = rememberCoroutineScope()
-    val fields = remember {
-        listOf(
-            "firstName" to "First name",
-            "lastName" to "Last name",
-            "phone" to "Phone",
-            "nationalId" to "National ID",
-            "email" to "Email",
-            "sex" to "Sex",
-            "dateOfBirth" to "Date of birth (YYYY-MM-DD)",
-            "district" to "District",
-            "sector" to "Sector",
-            "cell" to "Cell",
-            "village" to "Village",
-            "actorType" to "Actor type",
-            "farmName" to "Farm or business name",
-            "farmType" to "Farm type (optional)",
-            "memberId" to "Member ID (optional)",
-        )
-    }
-    var values by remember { mutableStateOf(fields.associate { it.first to "" }) }
-    var consent by remember { mutableStateOf(false) }
-    var busy by remember { mutableStateOf(false) }
-    var message by remember { mutableStateOf<String?>(null) }
-
-    fun addMember() {
-        busy = true
-        message = null
-        scope.launch {
-            try {
-                val result: ImportResultDto = api.addAssociationMember(
-                    AddMemberDto(
-                        firstName = values["firstName"].orEmpty().trim(),
-                        lastName = values["lastName"].orEmpty().trim(),
-                        phone = values["phone"].orEmpty().trim(),
-                        nationalId = values["nationalId"].orEmpty().trim(),
-                        email = values["email"].orEmpty().trim(),
-                        sex = values["sex"].orEmpty().trim(),
-                        dateOfBirth = values["dateOfBirth"].orEmpty().trim(),
-                        district = values["district"].orEmpty().trim(),
-                        sector = values["sector"].orEmpty().trim(),
-                        cell = values["cell"].orEmpty().trim(),
-                        village = values["village"].orEmpty().trim(),
-                        actorType = values["actorType"].orEmpty().trim(),
-                        farmName = values["farmName"].orEmpty().trim(),
-                        farmType = values["farmType"].orEmpty().trim(),
-                        memberId = values["memberId"].orEmpty().trim(),
-                    ),
-                    consent = true,
-                )
-                if (result.added > 0) {
-                    message = "Member added. An activation link will be sent to their email."
-                    values = fields.associate { it.first to "" }
-                    consent = false
-                } else {
-                    message = "The member was not added. Check the details and try again."
-                }
-            } catch (e: ResponseException) {
-                val response = runCatching { e.response.bodyAsText() }.getOrNull().orEmpty()
-                val detail = Regex("\"message\"\\s*:\\s*\\[?\"([^\"]+)\"").find(response)?.groupValues?.get(1)
-                message = detail ?: "The server rejected the member (HTTP ${e.response.status.value})."
-            } catch (e: IOException) {
-                message = "Connect to the internet to add a member."
-            } finally {
-                busy = false
-            }
-        }
-    }
-
-    AdminList {
-        item { BackButton(onBack) }
-        item { ScreenTitle("Add a member", "The association must have the person's consent.") }
-        fields.forEach { (key, label) ->
-            item {
-                OutlinedTextField(
-                    value = values[key].orEmpty(),
-                    onValueChange = { value -> values = values + (key to value) },
-                    label = { Text(label) },
-                    singleLine = true,
-                    enabled = !busy,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-        }
-        item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(checked = consent, onCheckedChange = { consent = it }, enabled = !busy)
-                Text("This person agreed to be registered by the association.", fontSize = 14.sp, color = AdminInk)
-            }
-        }
-        message?.let { item { MutedText(it) } }
-        item {
-            OutlinedButton(
-                onClick = ::addMember,
-                enabled = consent && !busy && values["firstName"].orEmpty().isNotBlank() &&
-                    values["lastName"].orEmpty().isNotBlank(),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(if (busy) "Adding…" else "Add member", color = AdminBlue)
-            }
-        }
     }
 }
 
@@ -1454,6 +1398,12 @@ private fun MoreScreen(me: AuthMeDto, onSignOut: () -> Unit, onOpenPage: (String
                 accessName(me.access).takeIf { it.isNotBlank() }?.let { MutedText("Access: $it") }
             }
         }
+        items(roleMorePages(me)) { link ->
+            AdminCard(onClick = { onOpenPage(link.id) }) {
+                Text(link.title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = AdminInk)
+                MutedText(link.description)
+            }
+        }
         // The web exposes invitations to platform and association administrators, not national administrators.
         if (me.adminRole == "SYSTEM_ADMIN" || me.adminRole == "ASSOCIATION_ADMIN") {
             item {
@@ -1470,26 +1420,6 @@ private fun MoreScreen(me: AuthMeDto, onSignOut: () -> Unit, onOpenPage: (String
                     MutedText("Add, edit, turn off or remove associations, unions and cooperatives.")
                 }
             }
-            item {
-                AdminCard(onClick = { onOpenPage("administrators") }) {
-                    Text("Administrators", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = AdminInk)
-                    MutedText("Every administrator and their roles; suspend or reactivate.")
-                }
-            }
-        }
-        if (me.adminRole == "SYSTEM_ADMIN" || me.adminRole == "NATIONAL_ADMIN") {
-            item {
-                AdminCard(onClick = { onOpenPage("reports") }) {
-                    Text("Reports & analytics", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = AdminInk)
-                    MutedText("Review report runs and generate reports for a period.")
-                }
-            }
-            item {
-                AdminCard(onClick = { onOpenPage("notifications") }) {
-                    Text("Notifications", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = AdminInk)
-                    MutedText("Read alerts and updates for your account.")
-                }
-            }
         }
         if (me.adminRole == "ASSOCIATION_ADMIN") {
             if (me.access != "VIEWER") {
@@ -1501,21 +1431,9 @@ private fun MoreScreen(me: AuthMeDto, onSignOut: () -> Unit, onOpenPage: (String
                 }
             }
             item {
-                AdminCard(onClick = { onOpenPage("reports") }) {
-                    Text("Reports & analytics", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = AdminInk)
-                    MutedText("Review report runs and generate reports for a period.")
-                }
-            }
-            item {
                 AdminCard(onClick = { onOpenPage("services") }) {
                     Text("Services & extension", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = AdminInk)
                     MutedText("Service delivery, veterinary providers, coverage gaps and materials.")
-                }
-            }
-            item {
-                AdminCard(onClick = { onOpenPage("notifications") }) {
-                    Text("Notifications", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = AdminInk)
-                    MutedText("Read alerts and updates for your account.")
                 }
             }
             item {
@@ -1553,6 +1471,33 @@ private fun MoreScreen(me: AuthMeDto, onSignOut: () -> Unit, onOpenPage: (String
                 }
             }
         }
+        item { SectionTitle("Reports, notifications and profile") }
+        item {
+            AdminCard(onClick = { onOpenPage("reports") }) {
+                Text("Reports", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = AdminInk)
+                MutedText("Reports made from the records each period: read, acknowledge, sign and share them.")
+            }
+        }
+        if (me.adminRole == "SYSTEM_ADMIN") {
+            item {
+                AdminCard(onClick = { onOpenPage("report-runs") }) {
+                    Text("Report runs", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = AdminInk)
+                    MutedText("Check the automatic report runs and generate reports for a period.")
+                }
+            }
+        }
+        item {
+            AdminCard(onClick = { onOpenPage("notifications") }) {
+                Text("Notifications", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = AdminInk)
+                MutedText("Your alerts and updates: read, archive, and choose how you receive them.")
+            }
+        }
+        item {
+            AdminCard(onClick = { onOpenPage("account") }) {
+                Text("My profile", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = AdminInk)
+                MutedText("Your name, email, password, sign-in codes and where you are signed in.")
+            }
+        }
         val otherRoles = me.roles.orEmpty().filter { it.id != me.activeRoleId }
         if (otherRoles.isNotEmpty()) {
             item { SectionTitle("Your other roles", "Open them from the dashboard.") }
@@ -1583,7 +1528,7 @@ private fun MoreScreen(me: AuthMeDto, onSignOut: () -> Unit, onOpenPage: (String
 
 /** The one vertically scrolling container of a screen. */
 @Composable
-private fun AdminList(content: LazyListScope.() -> Unit) {
+internal fun AdminList(content: LazyListScope.() -> Unit) {
     LazyColumn(
         modifier = Modifier.fillMaxSize().background(Color.White),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
@@ -1593,7 +1538,7 @@ private fun AdminList(content: LazyListScope.() -> Unit) {
 }
 
 @Composable
-private fun ScreenTitle(title: String, subtitle: String?) {
+internal fun ScreenTitle(title: String, subtitle: String?) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(title, fontSize = 26.sp, fontWeight = FontWeight.Bold, color = AdminInk)
         subtitle?.let { Text(it, fontSize = 15.sp, color = AdminMuted) }
@@ -1601,7 +1546,7 @@ private fun ScreenTitle(title: String, subtitle: String?) {
 }
 
 @Composable
-private fun SectionTitle(title: String, subtitle: String? = null) {
+internal fun SectionTitle(title: String, subtitle: String? = null) {
     Column(Modifier.padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(title, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = AdminInk)
         subtitle?.let { Text(it, fontSize = 13.sp, color = AdminMuted) }
@@ -1609,17 +1554,17 @@ private fun SectionTitle(title: String, subtitle: String? = null) {
 }
 
 @Composable
-private fun MutedText(text: String) {
+internal fun MutedText(text: String) {
     Text(text, fontSize = 13.sp, color = AdminMuted)
 }
 
 @Composable
-private fun SavedNote() {
+internal fun SavedNote() {
     Text(SAVED_NOTE, fontSize = 12.sp, color = AdminMuted)
 }
 
 @Composable
-private fun LabelValue(label: String, value: String) {
+internal fun LabelValue(label: String, value: String) {
     Row {
         Text("$label: ", fontSize = 14.sp, color = AdminMuted)
         Text(value, fontSize = 14.sp, color = AdminInk, modifier = Modifier.weight(1f, fill = false))
@@ -1627,12 +1572,12 @@ private fun LabelValue(label: String, value: String) {
 }
 
 @Composable
-private fun Spinner() {
+internal fun Spinner() {
     CircularProgressIndicator(Modifier.size(28.dp), color = AdminBlue, strokeWidth = 3.dp)
 }
 
 @Composable
-private fun <T> LoadingOrMessage(state: LoadState<T>) {
+internal fun <T> LoadingOrMessage(state: LoadState<T>) {
     when {
         state.loading -> Spinner()
         state.message != null -> MutedText(state.message)
@@ -1641,7 +1586,7 @@ private fun <T> LoadingOrMessage(state: LoadState<T>) {
 }
 
 @Composable
-private fun AdminCard(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
+internal fun AdminCard(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
     Column(
         modifier
             .fillMaxWidth()
@@ -1656,7 +1601,7 @@ private fun AdminCard(modifier: Modifier = Modifier, onClick: (() -> Unit)? = nu
 
 /** A number with a label, two to a row. */
 @Composable
-private fun TileGrid(tiles: List<Pair<String, String>>) {
+internal fun TileGrid(tiles: List<Pair<String, String>>) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         tiles.chunked(2).forEach { pair ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1668,7 +1613,7 @@ private fun TileGrid(tiles: List<Pair<String, String>>) {
 }
 
 @Composable
-private fun StatTile(
+internal fun StatTile(
     label: String,
     value: String,
     modifier: Modifier = Modifier,
@@ -1693,17 +1638,17 @@ private fun StatTile(
 
 /** A dashboard section whose figures the server does not report yet: it says so, instead of showing a number. */
 @Composable
-private fun NotConnected(text: String) {
+internal fun NotConnected(text: String) {
     AdminCard {
         Text("Not reported by the server yet", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = AdminInk)
         MutedText(text)
     }
 }
 
-private enum class ChipKind { OK, WAIT, BAD, NEUTRAL }
+internal enum class ChipKind { OK, WAIT, BAD, NEUTRAL }
 
 @Composable
-private fun StatusChip(text: String, kind: ChipKind) {
+internal fun StatusChip(text: String, kind: ChipKind) {
     val (background, foreground) = when (kind) {
         ChipKind.OK -> Color(0xFFDCF5E6) to Color(0xFF15803D)
         ChipKind.WAIT -> Color(0xFFFDF0DC) to Color(0xFFB45309)
@@ -1721,7 +1666,7 @@ private fun StatusChip(text: String, kind: ChipKind) {
 }
 
 @Composable
-private fun SecondaryButton(text: String, enabled: Boolean = true, onClick: () -> Unit) {
+internal fun SecondaryButton(text: String, enabled: Boolean = true, onClick: () -> Unit) {
     OutlinedButton(
         onClick = onClick,
         enabled = enabled,
@@ -1733,14 +1678,14 @@ private fun SecondaryButton(text: String, enabled: Boolean = true, onClick: () -
 }
 
 @Composable
-private fun BackButton(onBack: () -> Unit) {
+internal fun BackButton(onBack: () -> Unit) {
     TextButton(onClick = onBack, contentPadding = PaddingValues(horizontal = 4.dp)) {
         Text("← Back", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = AdminBlue)
     }
 }
 
 @Composable
-private fun RefreshButton(loading: Boolean, onClick: () -> Unit) {
+internal fun RefreshButton(loading: Boolean, onClick: () -> Unit) {
     OutlinedButton(
         onClick = onClick,
         enabled = !loading,
@@ -1796,7 +1741,7 @@ private fun TabIcon(tab: Int) {
 }
 
 /** A sector page value as text: numbers and words as they are, nothing for a value not recorded. */
-private fun jsonText(value: JsonElement?): String = when (value) {
+internal fun jsonText(value: JsonElement?): String = when (value) {
     null, JsonNull -> ""
     is JsonPrimitive -> value.content
     else -> value.toString()
@@ -1809,14 +1754,14 @@ private fun sectorName(category: String): String = when (category.lowercase()) {
     else -> category
 }
 
-private fun roleTitle(role: String?): String = when (role) {
+internal fun roleTitle(role: String?): String = when (role) {
     "SYSTEM_ADMIN" -> "System administrator"
     "NATIONAL_ADMIN" -> "National administrator"
     "ASSOCIATION_ADMIN" -> "Association administrator"
     else -> role.orEmpty()
 }
 
-private fun accessName(access: String?): String = when (access) {
+internal fun accessName(access: String?): String = when (access) {
     "ADMIN" -> "Full access"
     "MEMBERSHIP" -> "Membership"
     "DATA_CLERK" -> "Data clerk"
@@ -1824,7 +1769,7 @@ private fun accessName(access: String?): String = when (access) {
     else -> access.orEmpty()
 }
 
-private fun statusLabel(status: String): String = when (status.uppercase()) {
+internal fun statusLabel(status: String): String = when (status.uppercase()) {
     "SUBMITTED" -> "To review"
     "APPROVED" -> "Approved"
     "REJECTED" -> "Rejected"
@@ -1834,7 +1779,7 @@ private fun statusLabel(status: String): String = when (status.uppercase()) {
     else -> status.lowercase().replaceFirstChar { it.uppercase() }
 }
 
-private fun statusKind(status: String): ChipKind = when (status.uppercase()) {
+internal fun statusKind(status: String): ChipKind = when (status.uppercase()) {
     "APPROVED", "ACTIVE" -> ChipKind.OK
     "SUBMITTED", "PENDING" -> ChipKind.WAIT
     "REJECTED", "SUSPENDED" -> ChipKind.BAD
@@ -1842,7 +1787,7 @@ private fun statusKind(status: String): ChipKind = when (status.uppercase()) {
 }
 
 /** The date part of an ISO-8601 time ("2026-11-20T10:15:00Z" → "2026-11-20"). */
-private fun dayOf(value: String): String = value.take(10)
+internal fun dayOf(value: String): String = value.take(10)
 
 /** Invitations, with the associations a system administrator can invite for. */
 @Composable
@@ -1853,4 +1798,46 @@ private fun InvitationsPage(context: AdminContext, me: AuthMeDto, onBack: () -> 
         emptyList()
     }
     InvitationsScreen(context.api, me, associations.filter { it.active }, onBack)
+}
+
+// ---------- the pages of each role's area ----------
+
+/** The More tab's pages of the signed-in role: system configuration, the national portal, or the association's. */
+internal fun roleMorePages(me: AuthMeDto): List<AdminPageLink> = when (me.adminRole) {
+    "SYSTEM_ADMIN" -> systemMorePages(me)
+    "ASSOCIATION_ADMIN" -> associationMorePages(me)
+    "NATIONAL_ADMIN" -> nationalMorePages(me) +
+        AdminPageLink(NATIONAL_VETS_PAGE, "Veterinarians", "Every veterinarian on the platform, their licences and work areas. View only.")
+    else -> emptyList()
+}
+
+/** The national portal's veterinarians: the system administrator's list, view only, as on the web. */
+private const val NATIONAL_VETS_PAGE = "national-vets"
+
+/** Whether [page] is one of the role's pages, including pages opened with details ("national-map:district=12"). */
+private fun isRolePage(me: AuthMeDto, page: String): Boolean = when (me.adminRole) {
+    "NATIONAL_ADMIN" -> page.startsWith("national-")
+    else -> roleMorePages(me).any { it.id == page }
+}
+
+/** Opens one of [roleMorePages]. */
+@Composable
+internal fun RolePage(
+    context: AdminContext,
+    me: AuthMeDto,
+    page: String,
+    onOpenPage: (String) -> Unit,
+    onBack: () -> Unit,
+    onOpenMember: (String) -> Unit,
+) {
+    when (me.adminRole) {
+        "ASSOCIATION_ADMIN" -> AssociationPage(context, me, page, onOpenPage, onBack, onOpenMember)
+        "SYSTEM_ADMIN" -> SystemPage(context, me, page, onBack)
+        "NATIONAL_ADMIN" -> if (page == NATIONAL_VETS_PAGE) {
+            SystemPage(context, me.copy(access = "VIEWER"), "vets", onBack)
+        } else {
+            NationalPage(context, me, page, onOpenPage, onBack)
+        }
+        else -> LaunchedEffect(page) { onBack() }
+    }
 }

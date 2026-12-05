@@ -71,14 +71,13 @@ actual fun SaveExcelFileButton(
     bytes: ByteArray,
     onSaved: () -> Unit,
     onError: (String) -> Unit,
+    mimeType: String,
 ) {
     val context = LocalContext.current
     val currentBytes by rememberUpdatedState(bytes)
     val currentOnSaved by rememberUpdatedState(onSaved)
     val currentOnError by rememberUpdatedState(onError)
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(
-        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    )) { uri ->
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(mimeType)) { uri ->
         if (uri != null) {
             try {
                 val output = context.contentResolver.openOutputStream(uri)
@@ -89,7 +88,7 @@ actual fun SaveExcelFileButton(
                     currentOnSaved()
                 }
             } catch (e: IOException) {
-                currentOnError(e.message ?: "The template could not be saved.")
+                currentOnError(e.message ?: "The file could not be saved.")
             } catch (e: SecurityException) {
                 currentOnError("The selected location is no longer available.")
             }

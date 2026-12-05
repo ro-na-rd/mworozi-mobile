@@ -72,6 +72,9 @@ fun MemberReviewScreen(
     canManageMembers: Boolean,
     onBack: () -> Unit,
     onDecided: () -> Unit,
+    onSessionEnded: () -> Unit = {},
+    /** Decisions are made on another screen (the national registrations): no "view only" note. */
+    decidedElsewhere: Boolean = false,
 ) {
     val scope = rememberCoroutineScope()
     var member by remember(reference) { mutableStateOf<MemberDetailDto?>(null) }
@@ -259,8 +262,20 @@ fun MemberReviewScreen(
                         }
                     }
                 }
-            } else if (m.status == "SUBMITTED") {
+            } else if (m.status == "SUBMITTED" && !decidedElsewhere) {
                 item { DashMuted(t("Your access is view only: you cannot decide registrations.")) }
+            }
+            // The association's sections (AssociationMemberExtras.kt): farms added later, vets, activation link, records.
+            item {
+                AssociationMemberExtras(
+                    api = api,
+                    reference = reference,
+                    version = refresh,
+                    canDecide = canDecide,
+                    canManageMembers = canManageMembers,
+                    onSessionEnded = onSessionEnded,
+                    onChanged = { refresh++; onDecided() },
+                )
             }
         }
     }

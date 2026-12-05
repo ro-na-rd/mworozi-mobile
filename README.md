@@ -22,6 +22,25 @@ farmer pin a site, use the device location, or enter coordinates. Both use OpenS
 with attribution. Beekeeper dashboards can look up a honey batch's trace. The iOS app target uses this same Kotlin UI
 and shared offline queues.
 
+Every administrator role now has the web portal's actions in the shared UI (Android and iOS):
+
+- **System administrators:** associations, national organisations, administrators (add or remove associations and
+  national roles, transfer, suspend, delete), value chains and actor types, veterinarians and vet categories, report
+  runs.
+- **National administrators (RAB/MINAGRI):** the national dashboard; the Piggery, Poultry and Beekeeping sectors;
+  registration approvals (approve, reject, request information, forward to an association); independent farmers
+  (suspend, reactivate); associations; the national map, animal health, services, movements, regulated businesses,
+  analytics and platform activity; veterinarians (view only).
+- **Association administrators:** the value-chain lists with row actions (suspend, reactivate, activation link,
+  provider sectors), veterinarians (approve, turn down, pause, resume, add new or existing vets, visit reports),
+  member farms (approve or reject each farm, assign vets), anchor farmers' work and concerns, and analytics.
+- **Everyone:** the reports library (read, acknowledge, sign, correct, email, save as PDF or Excel), notifications
+  (archive, unread, delivery preferences) and My profile (name, email, password, sign-in codes, sessions). Pig and
+  poultry farmers open their monthly reports from More.
+
+"Add a member" sends the typed member through the live server's Excel import (a one-row workbook made on the phone),
+so it gets the same checks as an imported file. Only endpoints that exist on mworozi.rw are used.
+
 System administrators can manage associations, unions and cooperatives using the backend's directory API: add, edit,
 turn off or delete records, with deletion offered only when there are no members or administrators. An audit-log
 screen remains blocked because the backend currently exposes no audit-log read API. The current backend service
