@@ -35,6 +35,10 @@ val MworoziJson: Json = Json {
     coerceInputValues = true
 }
 
+/** "https://mworozi.rw/api/v1/" → "mworozi.rw"; a local backend keeps its port ("10.0.2.2:4001"). */
+fun serverNameOf(baseUrl: String): String =
+    baseUrl.substringAfter("://").substringBefore('/').ifBlank { baseUrl }
+
 /** Ktor API client shared by Android and iOS. The server session cookie is retained for this app session. */
 class MworoziHttpApi(
     baseUrl: String,
@@ -42,6 +46,10 @@ class MworoziHttpApi(
     json: Json = MworoziJson,
 ) {
     private val apiBase = baseUrl.trimEnd('/') + "/"
+
+    /** The server this app talks to, as shown to people ("mworozi.rw"), so anyone can check which backend is in use. */
+    val serverName: String = serverNameOf(apiBase)
+
     private val client = HttpClient(createPlatformHttpEngine()) {
         expectSuccess = true
         install(ContentNegotiation) { json(json) }

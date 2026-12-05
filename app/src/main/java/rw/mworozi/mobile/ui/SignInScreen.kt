@@ -256,6 +256,14 @@ fun SignInScreen(
                         Text(t("Saved a registration to finish later?"), fontSize = 12.sp, color = Muted)
                         TextButton(onClick = onRegister) { Text(t("Continue it"), fontSize = 12.sp, fontWeight = FontWeight.Medium) }
                     }
+                    // Which backend this build uses, so a tester can see it is mworozi.rw (the web app's backend).
+                    Text(
+                        t("Server") + ": " + rw.mworozi.mobile.net.serverNameOf(rw.mworozi.mobile.BuildConfig.API_BASE_URL),
+                        fontSize = 12.sp,
+                        color = Muted,
+                        modifier = Modifier.fillMaxWidth(),
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    )
                 }
             }
         }

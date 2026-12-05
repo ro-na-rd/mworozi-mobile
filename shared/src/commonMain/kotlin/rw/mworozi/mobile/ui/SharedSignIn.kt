@@ -208,6 +208,7 @@ internal fun SharedSignInPage(
                             Text("Saved a registration to finish later? ", fontSize = 13.sp, color = Muted)
                             Text("Continue it", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = LinkBlue, modifier = Modifier.clickableNoRipple(onContinueDraft))
                         }
+                        Text("Server: ${api.serverName}", fontSize = 12.sp, color = Muted, modifier = Modifier.fillMaxWidth(), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                     }
                     SignInStep.CODE -> {
                         LabelledField("Code", code, { code = it }, "123456", KeyboardType.Number)

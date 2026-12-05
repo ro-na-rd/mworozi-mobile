@@ -420,7 +420,7 @@ internal fun SharedAdminHome(
                                 },
                             )
                         } else {
-                            MoreScreen(me = me, onSignOut = onSignOut, onOpenPage = { openPage = it })
+                            MoreScreen(me = me, server = api.serverName, onSignOut = onSignOut, onOpenPage = { openPage = it })
                         }
                     }
                 }
@@ -1377,7 +1377,7 @@ private fun AssociationUsersScreen(api: MworoziHttpApi, onBack: () -> Unit) {
 // ---------- More ----------
 
 @Composable
-private fun MoreScreen(me: AuthMeDto, onSignOut: () -> Unit, onOpenPage: (String) -> Unit) {
+private fun MoreScreen(me: AuthMeDto, server: String, onSignOut: () -> Unit, onOpenPage: (String) -> Unit) {
     AdminList {
         item { ScreenTitle("More", null) }
         item {
@@ -1396,6 +1396,7 @@ private fun MoreScreen(me: AuthMeDto, onSignOut: () -> Unit, onOpenPage: (String
                 }
                 scope?.let { MutedText(it) }
                 accessName(me.access).takeIf { it.isNotBlank() }?.let { MutedText("Access: $it") }
+                MutedText("Server: $server")
             }
         }
         items(roleMorePages(me)) { link ->
