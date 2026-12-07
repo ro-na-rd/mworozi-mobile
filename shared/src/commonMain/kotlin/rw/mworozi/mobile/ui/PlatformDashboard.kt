@@ -43,6 +43,8 @@ fun PlatformDashboardScreen(
     message: String?,
     onRefresh: () -> Unit,
     onOpenAssociation: (code: String) -> Unit,
+    quickActions: List<AdminPageLink> = emptyList(),
+    onOpenPage: (String) -> Unit = {},
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize().background(Color(0xFFFAFAFA)),
@@ -57,6 +59,9 @@ fun PlatformDashboardScreen(
             }
         }
         message?.let { item { DashNote(it) } }
+        // Every other screen, right here — not only under More (design D7's sidebar is always on screen; a
+        // phone's bottom tabs are not, so the dashboard links to the same pages the More tab lists).
+        if (quickActions.isNotEmpty()) item { DashQuickActions(quickActions, onOpenPage) }
         val o = overview
         if (o == null) {
             item {

@@ -116,7 +116,9 @@ private const val TAB_MORE = 3
 internal const val VIEW_PREFIX = "view:"
 
 /** A page listed on the More tab: its [id] (what opens it), [title] and a one-line [description]. */
-internal data class AdminPageLink(val id: String, val title: String, val description: String)
+// Public (not internal): AssociationDashboardScreen and PlatformDashboardScreen, used by the legacy app module too,
+// take a list of these for the Dashboard tab's "Pages" shortcut, so this type must be visible outside this module.
+data class AdminPageLink(val id: String, val title: String, val description: String)
 
 private const val SAVED_NOTE = "Saved on this phone. It updates when the phone is online."
 
@@ -299,6 +301,8 @@ internal fun SharedAdminHome(
                             onBack = null,
                             onReview = if (me.access != "VIEWER") ({ tab = TAB_REVIEW }) else null,
                             onManageAnchors = if (me.access != "VIEWER") ({ openPage = "anchors" }) else null,
+                            quickActions = associationQuickActions(me),
+                            onOpenPage = { openPage = it; tab = TAB_MORE },
                         )
                         me.adminRole == "NATIONAL_ADMIN" -> NationalDashboardScreen(
                             context = context,
@@ -314,6 +318,7 @@ internal fun SharedAdminHome(
                             me = me,
                             onMeChanged = onMeChanged,
                             onOpen = { openedScope = it; openedList = null },
+                            onOpenPage = { openPage = it; tab = TAB_MORE },
                         )
                     }
                 }
@@ -475,6 +480,7 @@ private fun DashboardScreen(
     me: AuthMeDto,
     onMeChanged: (AuthMeDto) -> Unit,
     onOpen: (String) -> Unit,
+    onOpenPage: (String) -> Unit = {},
 ) {
     val isSystem = me.adminRole == "SYSTEM_ADMIN"
     // A system administrator: the web's platform dashboard, with every association to open.
@@ -497,6 +503,8 @@ private fun DashboardScreen(
                 rows.refresh()
             },
             onOpenAssociation = { code -> onOpen(VIEW_PREFIX + code) },
+            quickActions = systemQuickActions(me),
+            onOpenPage = onOpenPage,
         )
         return
     }
@@ -716,6 +724,8 @@ private fun AssociationWorkspace(
     onBack: (() -> Unit)?,
     onReview: (() -> Unit)? = null,
     onManageAnchors: (() -> Unit)? = null,
+    quickActions: List<AdminPageLink> = emptyList(),
+    onOpenPage: ((String) -> Unit)? = null,
 ) {
     val viewing = scope.takeIf { it.startsWith(VIEW_PREFIX) }?.removePrefix(VIEW_PREFIX)
     var mapPage by remember(scope) { mutableStateOf(false) }
@@ -751,6 +761,8 @@ private fun AssociationWorkspace(
             onReview = onReview,
             onManageAnchors = onManageAnchors,
             onOpenMap = { mapPage = true },
+            quickActions = quickActions,
+            onOpenPage = onOpenPage,
         )
     }
 }

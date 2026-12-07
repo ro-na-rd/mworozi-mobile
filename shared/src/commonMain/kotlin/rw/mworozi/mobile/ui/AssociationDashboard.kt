@@ -90,6 +90,8 @@ fun AssociationDashboardScreen(
     onReview: (() -> Unit)? = null,
     onManageAnchors: (() -> Unit)? = null,
     onOpenMap: (() -> Unit)? = null,
+    quickActions: List<AdminPageLink> = emptyList(),
+    onOpenPage: ((String) -> Unit)? = null,
 ) {
     val d = state.data
     var query by remember { mutableStateOf("") }
@@ -138,6 +140,12 @@ fun AssociationDashboardScreen(
                     )
                 }
             }
+            // Every other screen, right here — not only under More (design D3's sidebar is always on screen; a
+            // phone's bottom tabs are not, so the dashboard links to the same pages the More tab lists).
+            if (onOpenPage != null && !viewing && quickActions.isNotEmpty()) {
+                item { DashQuickActions(quickActions, onOpenPage) }
+            }
+
             item { PeriodTabs(months, onMonths) }
 
             // Membership statistics
@@ -432,6 +440,27 @@ internal fun DashPanel(title: String, sub: String? = null, content: @Composable 
             sub?.takeIf { it.isNotBlank() }?.let { Text(it, fontSize = 12.sp, lineHeight = 16.sp, color = D3Muted) }
         }
         content()
+    }
+}
+
+/**
+ * Shortcuts to the role's other screens, shown near the top of its Dashboard tab. The prototype and the web keep
+ * these in a sidebar that stays on screen beside the dashboard; a phone has no room for a sidebar, so the dashboard
+ * links to them here instead (each still opens from the More tab, same as tapping it there).
+ */
+@Composable
+internal fun DashQuickActions(actions: List<AdminPageLink>, onOpen: (String) -> Unit) {
+    if (actions.isEmpty()) return
+    DashPanel(t("Pages"), t("Everything else you can do, in one place.")) {
+        actions.forEach { action ->
+            Column(
+                Modifier.fillMaxWidth().clickable { onOpen(action.id) },
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(t(action.title), fontSize = 13.5.sp, fontWeight = FontWeight.Medium, color = D3Navy)
+                Text(t(action.description), fontSize = 11.5.sp, lineHeight = 15.sp, color = D3Muted, maxLines = 2)
+            }
+        }
     }
 }
 

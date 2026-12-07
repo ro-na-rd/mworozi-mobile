@@ -64,6 +64,27 @@ internal fun associationMorePages(me: AuthMeDto): List<AdminPageLink> {
 }
 
 /**
+ * Every one of an association administrator's actions (the same destinations as the More tab's own list), for a
+ * "Pages" shortcut shown right on the Dashboard tab — the prototype and the web keep these in a sidebar that is
+ * always on screen beside the dashboard; a phone has no room for that sidebar, so the dashboard links to them instead.
+ */
+internal fun associationQuickActions(me: AuthMeDto): List<AdminPageLink> {
+    if (me.adminRole != "ASSOCIATION_ADMIN") return emptyList()
+    val canChange = me.access != "VIEWER"
+    val isOwner = me.access == "ADMIN"
+    return associationMorePages(me) + listOfNotNull(
+        AdminPageLink("invitations", "Invitations", "Invite an administrator, resend or revoke an invitation."),
+        AdminPageLink("member-import", "Import members", "Download, check and import an Excel member list.").takeIf { canChange },
+        AdminPageLink("services", "Services & extension", "Service delivery, veterinary providers, coverage gaps and materials."),
+        AdminPageLink("vet-requests", "Veterinary requests", "Review member requests and assign an eligible vet."),
+        AdminPageLink("trainings", "Extension & trainings", "Schedule training sessions and review registrations."),
+        AdminPageLink("communication", "Communication", "Send messages to selected association member groups."),
+        AdminPageLink("association-settings", "Association settings", "Manage association lists and production rules.").takeIf { isOwner },
+        AdminPageLink("association-users", "Association users & roles", "Invite colleagues and manage their access to association records.").takeIf { isOwner },
+    )
+}
+
+/**
  * Renders a page of [associationMorePages]. [onOpenPage] opens another of them (e.g. the vet registrations from the
  * vets page). [onOpenMember], when given, opens a member's registration by its reference (from an anchor farmer's
  * reviews and visits, or a concern).

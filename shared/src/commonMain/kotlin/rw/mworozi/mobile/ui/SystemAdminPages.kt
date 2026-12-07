@@ -84,6 +84,22 @@ internal fun systemMorePages(me: AuthMeDto): List<AdminPageLink> {
     )
 }
 
+/**
+ * Every one of a system administrator's actions (the same destinations as the More tab's own list plus the
+ * platform-wide ones it adds inline), for a "Pages" shortcut shown right on the Dashboard tab — the prototype and the
+ * web keep these in a sidebar that is always on screen beside the dashboard; a phone has no room for that sidebar, so
+ * the dashboard links to them instead.
+ */
+internal fun systemQuickActions(me: AuthMeDto): List<AdminPageLink> {
+    if (me.adminRole != "SYSTEM_ADMIN") return emptyList()
+    return systemMorePages(me) + listOf(
+        AdminPageLink("invitations", "Invitations", "Invite an administrator, resend or revoke an invitation."),
+        AdminPageLink("cooperatives", "Associations & cooperatives", "Add, edit, turn off or remove associations, unions and cooperatives."),
+        AdminPageLink("reports", "Reports", "Reports made from the records each period: read, acknowledge, sign and share them."),
+        AdminPageLink("report-runs", "Report runs", "Check the automatic report runs and generate reports for a period."),
+    )
+}
+
 /** Opens one of the pages of [systemMorePages] by its id. */
 @Composable
 internal fun SystemPage(context: AdminContext, me: AuthMeDto, page: String, onBack: () -> Unit) {
