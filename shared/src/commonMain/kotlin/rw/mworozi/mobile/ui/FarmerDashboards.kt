@@ -192,6 +192,19 @@ fun FarmerDashboardScreen(
         }
     }
 
+    // A beekeeper logging a harvest, or requesting a vet, takes over the screen, as Pig/Poultry's own screens do;
+    // "Back" returns here.
+    var openHarvests by remember(farm.id) { mutableStateOf(false) }
+    if (openHarvests) {
+        BeeHarvestPage(api = api, store = store, json = json, onSessionEnded = onSessionEnded, onBack = { openHarvests = false })
+        return
+    }
+    var openVet by remember(farm.id) { mutableStateOf(false) }
+    if (openVet) {
+        VetRequestPage(api, store, json, farm, onSessionEnded) { openVet = false }
+        return
+    }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize().background(Color(0xFFFAFAFA)),
         contentPadding = PaddingValues(16.dp),
@@ -224,6 +237,8 @@ fun FarmerDashboardScreen(
                         traceState = TraceLookupState()
                     },
                     onTrace = ::lookupHoneyTrace,
+                    onOpenHarvests = { openHarvests = true },
+                    onOpenVet = { openVet = true },
                 )
             }
             FarmerBoard.HONEY -> honey?.let { honeyBoard(it) }
@@ -421,6 +436,8 @@ private fun LazyListScope.beeBoard(
     traceState: TraceLookupState,
     onTraceCodeChange: (String) -> Unit,
     onTrace: () -> Unit,
+    onOpenHarvests: () -> Unit,
+    onOpenVet: () -> Unit,
 ) {
     item {
         DashPanel(t("My apiaries")) {
@@ -432,6 +449,10 @@ private fun LazyListScope.beeBoard(
                     DashTile(t("Colony health alerts"), dashCount(data.colonyHealthAlerts), t("open")),
                 ),
             )
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                DashButton(t("Log a harvest"), enabled = true, onClick = onOpenHarvests)
+                DashButton(t("Request a vet"), enabled = true, onClick = onOpenVet)
+            }
         }
     }
     item {

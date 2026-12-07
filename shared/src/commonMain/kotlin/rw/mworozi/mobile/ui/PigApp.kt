@@ -113,6 +113,11 @@ fun PigAppScreen(
         ReportsLibraryPage(reportsContext, readOnly = false) { reportsOpen = false }
         return
     }
+    var vetOpen by remember { mutableStateOf(false) }
+    if (vetOpen) {
+        VetRequestPage(api, store, json, farm, onSessionEnded) { vetOpen = false }
+        return
+    }
     var tab by remember { mutableStateOf(PigTab.HERD) }
     var group by remember { mutableStateOf<String?>(null) }
     var recordKind by remember { mutableStateOf<String?>(null) }
@@ -283,6 +288,7 @@ fun PigAppScreen(
                             },
                             onSync = { refresh++ },
                             onReports = { reportsOpen = true },
+                            onVet = { vetOpen = true },
                         )
                     }
                 }
@@ -807,6 +813,7 @@ private fun LazyListScope.moreScreen(
     go: (PigScreen, PigTab?) -> Unit,
     onSync: () -> Unit,
     onReports: () -> Unit,
+    onVet: () -> Unit,
 ) {
     item {
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).border(BorderStroke(1.dp, PigLine), RoundedCornerShape(12.dp)).background(Color.White)) {
@@ -816,6 +823,7 @@ private fun LazyListScope.moreScreen(
                 Triple(t("Sales and movements"), 0) { go(PigScreen.PIGS, PigTab.SALES) },
                 Triple(t("Government support"), 0) { go(PigScreen.PROGRAMMES, null) },
                 Triple(t("Monthly reports"), 0) { onReports() },
+                Triple(t("Request a vet"), 0) { onVet() },
             ).forEachIndexed { i, (label, count, action) ->
                 if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(PigLine))
                 Row(Modifier.fillMaxWidth().clickable(onClick = action).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1209,6 +1217,11 @@ fun PoultryAppScreen(
         ReportsLibraryPage(reportsContext, readOnly = false) { reportsOpen = false }
         return
     }
+    var vetOpen by remember { mutableStateOf(false) }
+    if (vetOpen) {
+        VetRequestPage(api, store, json, farm, onSessionEnded) { vetOpen = false }
+        return
+    }
     var flock by remember { mutableStateOf<String?>(null) }
     var recordKind by remember { mutableStateOf<String?>(null) }
     var eggHouse by remember { mutableStateOf<String?>(null) }
@@ -1362,7 +1375,7 @@ fun PoultryAppScreen(
                         })
                         BirdScreen.PROGRAMMES -> programmesScreen()
                         BirdScreen.MORE -> birdMore(farm, layer, alerts.size, pending.size, fromCache, loading, d,
-                            go = { screen = it }, onSync = { refresh++ }, onReports = { reportsOpen = true })
+                            go = { screen = it }, onSync = { refresh++ }, onReports = { reportsOpen = true }, onVet = { vetOpen = true })
                     }
                 }
             }
@@ -1797,6 +1810,7 @@ private fun LazyListScope.birdMore(
     go: (BirdScreen) -> Unit,
     onSync: () -> Unit,
     onReports: () -> Unit,
+    onVet: () -> Unit,
 ) {
     item {
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color.White)) {
@@ -1805,6 +1819,7 @@ private fun LazyListScope.birdMore(
                 if (layer) add(Triple(t("Egg production"), 0) { go(BirdScreen.EGGS) })
                 add(Triple(t("Government support"), 0) { go(BirdScreen.PROGRAMMES) })
                 add(Triple(t("Monthly reports"), 0) { onReports() })
+                add(Triple(t("Request a vet"), 0) { onVet() })
             }.forEachIndexed { i, (label, count, action) ->
                 if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(PigLine))
                 Row(Modifier.fillMaxWidth().clickable(onClick = action).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {

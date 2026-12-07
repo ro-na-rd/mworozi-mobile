@@ -49,6 +49,8 @@ import rw.mworozi.mobile.data.OfflineFarmQueue
 import rw.mworozi.mobile.data.QueuedFarmAction
 import rw.mworozi.mobile.data.RegistrationQueueStatus
 import rw.mworozi.mobile.data.cached
+import rw.mworozi.mobile.net.AnchorRoleDto
+import rw.mworozi.mobile.net.anchorRoles
 import rw.mworozi.mobile.net.AuthMeDto
 import rw.mworozi.mobile.net.AuthUserDto
 import rw.mworozi.mobile.net.FarmDto
@@ -107,6 +109,10 @@ fun SharedFarmerManagement(
     // Who is signed in (GET /auth/me); known once it has been read from the server or the copy on this phone.
     var me by remember { mutableStateOf<AuthMeDto?>(null) }
     var roleKnown by remember { mutableStateOf(false) }
+    // Some farmers are also an anchor farmer for their association, with a second view of their area (web's
+    // ViewSwitch). Empty when the signed-in person is not one.
+    var anchorRoles by remember { mutableStateOf<List<AnchorRoleDto>>(emptyList()) }
+    var anchorView by remember { mutableStateOf(false) }
 
     suspend fun loadFarms() {
         val result = cached(
@@ -175,6 +181,17 @@ fun SharedFarmerManagement(
         if (who?.adminRole != null) {
             loading = false
             return@LaunchedEffect
+        }
+        try {
+            anchorRoles = cached(
+                key = "farmer.anchorRoles",
+                serializer = ListSerializer(AnchorRoleDto.serializer()),
+                store = store,
+                json = json,
+            ) { api.anchorRoles() }.value
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            // Not an anchor farmer, or offline with nothing saved yet: no second view, not an error worth showing.
         }
         run {
             loading = true
@@ -263,6 +280,26 @@ fun SharedFarmerManagement(
         return
     }
 
+    // An anchor farmer's second view: their association's area, instead of their own farms.
+    val anchorRole = anchorRoles.firstOrNull()
+    if (anchorView && anchorRole != null) {
+        AnchorFarmerPortal(
+            api = api,
+            store = store,
+            json = json,
+            role = anchorRole,
+            onSessionEnded = {
+                session.save(null)
+                clearAdminCache(store)
+                signedIn = false
+                anchorView = false
+                message = "Your session ended. Sign in again."
+            },
+            onBack = { anchorView = false },
+        )
+        return
+    }
+
     // An open farm: its dashboard (design D5…), with the daily records one tap away.
     val openFarm = selectedFarm
     if (openFarm != null && !showRecords) {
@@ -325,6 +362,9 @@ fun SharedFarmerManagement(
                     }
                 }
                 if (farms.isEmpty() && !loading) Text("No farms are linked to this account yet.")
+                if (anchorRoles.isNotEmpty()) {
+                    OutlinedButton(onClick = { anchorView = true }) { Text("My anchor area") }
+                }
                 OutlinedButton(
                     onClick = {
                         session.save(null)
